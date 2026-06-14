@@ -8,7 +8,8 @@ $case_id = trim($_GET['case_id'] ?? '');
 // auth.php; fallback for safety
 if (!function_exists("verifyCurrentUserOrChairPassword")) {
     function verifyCurrentUserOrChairPassword(mysqli $conn, string $attempt): bool {
-        if (isChairperson()) {
+        // Chairperson and Super Admin verify their OWN password
+        if (isChairperson() || isSuperAdmin()) {
             $uid = currentUser()['id'];
             $s = $conn->prepare("SELECT password FROM admins WHERE id=? LIMIT 1");
             if (!$s) return false;
@@ -16,6 +17,7 @@ if (!function_exists("verifyCurrentUserOrChairPassword")) {
             $row = $s->get_result()->fetch_assoc();
             return $row && password_verify($attempt, $row['password']);
         }
+        // Secretary must use Chairperson's password
         return verifyChairpersonPassword($conn, $attempt);
     }
 }
@@ -41,6 +43,27 @@ $today = date('F d, Y');
 $cFull = $case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '';
 $rFull = $case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']) : '';
 $signerName = getSignerName($conn);
+// Load multiple parties — fall back to blotter_cases columns for old records
+$_p    = getCaseParties($conn, $case_id);
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
+// Load all parties (multiple complainants/respondents)
+$_parties  = getCaseParties($conn, $case_id);
+$cFull     = !empty($_parties['complainant'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull     = !empty($_parties['respondent'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
+// Fetch secretary name dynamically
+$_secStmt = $conn->prepare("SELECT full_name FROM barangay_officials WHERE role_key='secretary' LIMIT 1");
+$_secStmt->execute();
+$_secRow = $_secStmt->get_result()->fetch_assoc();
+$secretaryName = (!empty($_secRow['full_name'])) ? htmlspecialchars(strtoupper(trim($_secRow['full_name']))) : 'BARANGAY SECRETARY';
 $active_page = 'mediation';
 
 // load previously saved mediation data
@@ -275,7 +298,7 @@ include '_eb_hero.php';
       <div>
         <div class="sig-col" style="margin-bottom:.8cm;">
           <div class="sig-line"></div>
-          <div class="sig-label">Complainant/s</div>
+          <div class="sig-label">Complainant</div>
         </div>
         <div class="sig-col" style="margin-bottom:.8cm;">
           <div class="sig-line"></div>
@@ -291,7 +314,7 @@ include '_eb_hero.php';
       <div>
         <div class="sig-col" style="margin-bottom:.8cm;">
           <div class="sig-line"></div>
-          <div class="sig-label">Respondent/s</div>
+          <div class="sig-label">Respondent</div>
         </div>
         <div class="sig-col" style="margin-bottom:.8cm;">
           <div class="sig-line"></div>
@@ -299,7 +322,7 @@ include '_eb_hero.php';
         </div>
         <div class="sig-col">
           <div class="sig-line"></div>
-          <div class="sig-name">MA. VERONICA M. PAJARES</div>
+          <div class="sig-name"><?= $secretaryName ?></div>
           <div class="sig-label">Lupon Secretary/Barangay Secretary</div>
         </div>
       </div>

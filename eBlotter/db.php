@@ -165,6 +165,21 @@ $conn->query("CREATE TABLE IF NOT EXISTS case_mediation (
     updated_at     DATETIME     DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+// ── Multiple parties per case ─────────────────────────────────────────────
+$conn->query("CREATE TABLE IF NOT EXISTS blotter_parties (
+    id          INT AUTO_INCREMENT PRIMARY KEY,
+    case_id     VARCHAR(50)  NOT NULL,
+    party_type  ENUM('complainant','respondent') NOT NULL,
+    sort_order  INT          NOT NULL DEFAULT 0,
+    first_name  VARCHAR(100) NOT NULL DEFAULT '',
+    middle_name VARCHAR(100) DEFAULT NULL,
+    last_name   VARCHAR(100) NOT NULL DEFAULT '',
+    age         INT          DEFAULT NULL,
+    address     VARCHAR(255) DEFAULT NULL,
+    created_at  DATETIME     DEFAULT CURRENT_TIMESTAMP,
+    INDEX idx_case_type (case_id, party_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
+
 // ── Case ID sequence (prevents race-condition duplicates) ─────────────────
 $conn->query("CREATE TABLE IF NOT EXISTS eb_case_sequence (
     seq_year CHAR(4)          NOT NULL,
@@ -185,3 +200,24 @@ $conn->query("CREATE TABLE IF NOT EXISTS eb_signer_settings (
 // Seed default signer if table is empty; migrate away from hardcoded legacy default
 $conn->query("INSERT IGNORE INTO eb_signer_settings (id, signer_name) VALUES (1, '" . $conn->real_escape_string($_default_signer) . "')");
 $conn->query("UPDATE eb_signer_settings SET signer_name='" . $conn->real_escape_string($_default_signer) . "' WHERE id=1 AND signer_name='BRENDA S. PUERTOLLANO'");
+
+// ── Helpers: get all parties for a case ───────────────────────────────────
+if (!function_exists('getCaseParties')) {
+    function getCaseParties(mysqli $conn, string $case_id): array {
+        $out = ['complainant' => [], 'respondent' => []];
+        $stmt = $conn->prepare("SELECT * FROM blotter_parties WHERE case_id=? ORDER BY party_type, sort_order");
+        if (!$stmt) return $out;
+        $stmt->bind_param('s', $case_id);
+        $stmt->execute();
+        $rows = $stmt->get_result()->fetch_all(MYSQLI_ASSOC);
+        foreach ($rows as $r) $out[$r['party_type']][] = $r;
+        return $out;
+    }
+    function buildPartyName(array $p): string {
+        return trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']);
+    }
+    function formatPartyNames(array $parties, string $type): string {
+        if (empty($parties[$type])) return '';
+        return implode(', ', array_map('buildPartyName', $parties[$type]));
+    }
+}

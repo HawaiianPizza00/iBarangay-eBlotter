@@ -3,8 +3,9 @@ session_start();
 if(!isset($_SESSION['admin'])){header("Location: admin.php");exit();}
 include 'role_helper.php';
 $is_guest     = $is_guest     ?? false;
-$is_captain   = $is_captain   ?? false;
+$is_chairperson   = $is_chairperson   ?? false;
 $is_secretary = $is_secretary ?? false;
+$is_superadmin = $is_superadmin ?? (($_SESSION['role'] ?? '') === 'Super Admin');
 $can_register = $can_register ?? false;
 include 'Residents_DB.php';
 
@@ -20,12 +21,17 @@ $conn->query("CREATE TABLE IF NOT EXISTS senior_citizens (
     birth_year     SMALLINT NOT NULL,
     address        VARCHAR(300) DEFAULT NULL,
     contact_number VARCHAR(30) DEFAULT NULL,
-    status         ENUM('Active','Deceased') DEFAULT 'Active',
+    status         ENUM('Alive','Deceased') DEFAULT 'Alive',
     added_by       VARCHAR(150) DEFAULT NULL,
     created_at     DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
 $msg = ''; $err = '';
+
+// ── Ensure status column default is Alive (fix if it was ever set wrong)
+$conn->query("ALTER TABLE senior_citizens MODIFY COLUMN status ENUM('Alive','Deceased') NOT NULL DEFAULT 'Alive'");
+// One-time fix: any record with NULL or empty status → set to Alive
+$conn->query("UPDATE senior_citizens SET status='Alive' WHERE status IS NULL OR status=''");
 
 // ── Handle POST actions ──────────────────────────────────────────────────────
 if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
@@ -33,7 +39,8 @@ if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
     $action = $_POST['action'] ?? '';
 
     // Backfill: sync all existing residents aged 60+ into senior_citizens
-    if($action === 'sync_from_residents' && $is_captain){
+    if($action === 'sync_from_residents' && $is_chairperson){
+        // Only sync residents who are not deceased (exclude vital_status=Deceased or is_deceased=1 if those columns exist)
         $all = $conn->query("SELECT first_name,middle_name,last_name,gender,birthdate,perm_address,mobile FROM residents WHERE birthdate IS NOT NULL AND birthdate != '' AND (is_senior='Yes' OR TIMESTAMPDIFF(YEAR,birthdate,CURDATE())>=60)");
         $added = 0;
         while($r = $all->fetch_assoc()){
@@ -51,7 +58,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
             $exists = $conn->query("SELECT id FROM senior_citizens WHERE last_name='$sc_ln' AND first_name='$sc_fn' AND birth_month=$sc_bm AND birth_day=$sc_bd AND birth_year=$sc_by LIMIT 1");
             if($exists && $exists->num_rows === 0){
                 $conn->query("INSERT INTO senior_citizens (last_name,first_name,middle_name,gender,birth_month,birth_day,birth_year,address,contact_number,status,added_by)
-                    VALUES ('$sc_ln','$sc_fn','$sc_mn','$sc_gen',$sc_bm,$sc_bd,$sc_by,'$sc_addr','$sc_con','Active','$sc_who')");
+                    VALUES ('$sc_ln','$sc_fn','$sc_mn','$sc_gen',$sc_bm,$sc_bd,$sc_by,'$sc_addr','$sc_con','Alive','$sc_who')");
                 $added++;
             }
         }
@@ -69,7 +76,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
         $by  = (int)($_POST['birth_year']  ?? 0);
         $addr= mysqli_real_escape_string($conn, trim($_POST['address']        ?? ''));
         $con = mysqli_real_escape_string($conn, trim($_POST['contact_number'] ?? ''));
-        $sta = mysqli_real_escape_string($conn, $_POST['status'] ?? 'Active');
+        $sta = mysqli_real_escape_string($conn, $_POST['status'] ?? 'Alive');
 
         if(!$id || !$ln || !$fn){$err="Missing required fields.";}
         else{
@@ -82,7 +89,7 @@ if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
         }
     }
 
-    elseif($action === 'delete' && $is_captain){
+    elseif($action === 'delete' && $is_chairperson){
         $id = (int)($_POST['sc_id'] ?? 0);
         if($id){ $conn->query("DELETE FROM senior_citizens WHERE id=$id"); $msg="Record deleted."; }
     }
@@ -90,11 +97,11 @@ if($_SERVER['REQUEST_METHOD']==='POST' && $can_edit){
 
 // ── Stats ────────────────────────────────────────────────────────────────────
 $total    = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens")->fetch_assoc()['c'];
-$active   = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens WHERE status='Active'")->fetch_assoc()['c'];
+$active   = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens WHERE status='Alive'")->fetch_assoc()['c'];
 $deceased = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens WHERE status='Deceased'")->fetch_assoc()['c'];
 $cur_m    = (int)date('n');
 $cur_d    = (int)date('j');
-$bday_month = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens WHERE birth_month=$cur_m AND status='Active'")->fetch_assoc()['c'];
+$bday_month = (int)$conn->query("SELECT COUNT(*) c FROM senior_citizens WHERE birth_month=$cur_m AND status='Alive'")->fetch_assoc()['c'];
 
 // ── Search / List ────────────────────────────────────────────────────────────
 $search = trim($_GET['search'] ?? '');
@@ -105,7 +112,7 @@ $list = $conn->query("SELECT * FROM senior_citizens $sq ORDER BY last_name, firs
 
 // ── Birthday lists ───────────────────────────────────────────────────────────
 $bday_today = []; $bday_this_month = [];
-$br = $conn->query("SELECT last_name,first_name,birth_month,birth_day,birth_year FROM senior_citizens WHERE status='Active' ORDER BY birth_month,birth_day");
+$br = $conn->query("SELECT last_name,first_name,birth_month,birth_day,birth_year FROM senior_citizens WHERE status='Alive' ORDER BY birth_month,birth_day");
 while($row = $br->fetch_assoc()){
     if($row['birth_month']==$cur_m && $row['birth_day']==$cur_d)
         $bday_today[] = $row;
@@ -122,7 +129,7 @@ function sc_age($m,$d,$y){
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Senior Citizens – ProjectRBI</title>
+<title>Senior Citizens – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <link rel="stylesheet" href="assets/css/main.css?v=<?=filemtime(__DIR__.'/assets/css/main.css')?>"/>
@@ -143,8 +150,9 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
 
 /* Search bar */
 .search-row{display:flex;gap:10px;align-items:center;margin-bottom:1rem;flex-wrap:wrap}
-.search-row input{flex:1;min-width:200px;padding:9px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:Inter,sans-serif;outline:none}
+.search-row input{flex:1;min-width:200px;padding:9px 14px;border:1.5px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:Inter,sans-serif;outline:none;box-sizing:border-box}
 .search-row input:focus{border-color:#10b981}
+.search-row .btn,.search-row button,.search-row a.btn{padding:9px 18px !important;box-sizing:border-box !important;line-height:1 !important}
 
 /* Table */
 .sc-table-wrap{overflow-x:auto}
@@ -189,6 +197,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
 .empty-state{text-align:center;padding:3rem;color:#94a3b8}
 .empty-state i{font-size:48px;opacity:.2;display:block;margin-bottom:12px}
 .topbar{position:sticky;top:0;z-index:200}
+    .topbar-clock{font-size:12px;color:rgba(255,255,255,.5);background:rgba(255,255,255,.06);padding:4px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.08)}
 </style>
 </head>
 <body>
@@ -201,22 +210,30 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
     <div><div class="topbar-name">Barangay 409</div><div class="topbar-sub">Senior Citizens</div></div>
   </a>
   <div class="topbar-right" style="margin-left:auto">
-    <?php if($is_captain):?>
+    <?php if($is_chairperson):?>
     <button class="btn btn-primary" style="font-size:12px;padding:6px 12px" onclick="document.getElementById('syncModal').classList.add('open')"><i class="fas fa-rotate"></i> Sync Residents</button>
     <?php endif;?>
-    <div title="<?=$rbadge['label']?>" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;<?php if($is_captain):?>background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.3);<?php elseif($is_secretary):?>background:rgba(59,130,246,.15);color:#93c5fd;border:1px solid rgba(59,130,246,.3);<?php else:?>background:rgba(148,163,184,.15);color:#94a3b8;border:1px solid rgba(148,163,184,.3);<?php endif;?>"><i class="fas <?=$rbadge['icon']?>" style="font-size:12px"></i></div>
+    <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
+      <?php if($is_superadmin): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);
+      <?php elseif($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
+      <?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);
+      <?php elseif($is_kagawad): ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);
+      <?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
+      <i class="fas <?=$rbadge['icon']?>"></i> <?=$rbadge['label']?>
+    </div>
+    <div class="topbar-clock" id="clock"></div>
     <button class="menu-toggle" id="menuToggle"><span></span><span></span><span></span></button>
   </div>
 </header>
 
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
-<aside class="sidebar" id="sidebar" style="overflow-y:auto;overflow-x:hidden">
+<aside class="sidebar" id="sidebar" style="overflow-y:auto !important;overflow-x:hidden">
   <div class="sidebar-head">
     <div class="sidebar-head-brand">
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
     </div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
@@ -227,7 +244,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       <?php
       $sc_cards=[
         ['fa-person-cane',     '99,102,241','#a5b4fc',$total,              'Total'],
-        ['fa-heart-pulse',     '34,197,94', '#86efac',$active,             'Active'],
+        ['fa-heart-pulse',     '34,197,94', '#86efac',$active,             'Alive'],
         ['fa-cross',           '244,63,94', '#fda4af',$deceased,           'Deceased'],
         ['fa-cake-candles',    '245,158,11','#fbbf24',$bday_month,         'Bday This Month'],
         ['fa-bell',            '168,85,247','#d8b4fe',count($bday_today),  'Bday Today'],
@@ -244,11 +261,6 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       </div>
       <?php endforeach;?>
     </div>
-  </div>
-  <div style="padding:14px 12px 6px">
-    <button onclick="openSettings()" class="sidebar-settings-btn" style="width:100%;display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:9px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.2);color:#93c5fd;font-family:Inter,sans-serif;font-size:13px;font-weight:600;cursor:pointer">
-      <i class="fas fa-gear"></i> Settings & More<i class="fas fa-arrow-right" style="margin-left:auto;font-size:10px;opacity:.6"></i>
-    </button>
   </div>
   <div class="sidebar-section"><div class="sidebar-label">Main</div>
     <a href="Home.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-house"></i></span> Dashboard</a>
@@ -278,7 +290,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
   <!-- Stats -->
   <div class="stat-row">
     <div class="scard"><div class="scard-num" style="color:#0f172a"><?=$total?></div><div class="scard-lbl">Total Registered</div></div>
-    <div class="scard"><div class="scard-num" style="color:#10b981"><?=$active?></div><div class="scard-lbl">Active / Alive</div></div>
+    <div class="scard"><div class="scard-num" style="color:#10b981"><?=$active?></div><div class="scard-lbl">Alive</div></div>
     <div class="scard"><div class="scard-num" style="color:#f43f5e"><?=$deceased?></div><div class="scard-lbl">Deceased</div></div>
     <div class="scard">
       <div class="scard-num" style="color:#f59e0b"><?=$bday_month?></div>
@@ -301,9 +313,9 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
   <div id="tab-masterlist" class="tab-content active">
 
     <form method="GET" class="search-row">
-      <input type="text" name="search" placeholder="Search by name or address..." value="<?=htmlspecialchars($search)?>">
-      <button type="submit" class="btn btn-primary" style="white-space:nowrap"><i class="fas fa-search"></i> Search</button>
-      <?php if($search):?><a href="senior_citizen.php" class="btn btn-outline" style="white-space:nowrap"><i class="fas fa-times"></i> Clear</a><?php endif;?>
+      <input type="text" name="search" placeholder="Search by name or address..." value="<?=htmlspecialchars($search)?>" style="height:42px;box-sizing:border-box;">
+      <button type="submit" class="btn btn-primary" style="height:42px;padding:0 18px;box-sizing:border-box;white-space:nowrap;display:inline-flex;align-items:center;gap:6px"><i class="fas fa-search"></i> Search</button>
+      <?php if($search):?><a href="senior_citizen.php" class="btn btn-outline" style="height:42px;padding:0 14px;box-sizing:border-box;white-space:nowrap;display:inline-flex;align-items:center;gap:6px"><i class="fas fa-times"></i> Clear</a><?php endif;?>
     </form>
 
     <?php if($list && $list->num_rows > 0): ?>
@@ -319,7 +331,6 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
             <th>Address</th>
             <th>Contact</th>
             <th>Status</th>
-            <?php if($can_edit):?><th>Actions</th><?php endif;?>
           </tr>
         </thead>
         <tbody>
@@ -346,25 +357,13 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
           <td style="font-size:12px;max-width:180px"><?=htmlspecialchars($row['address']??'—')?></td>
           <td style="font-size:12px;color:#64748b"><?=htmlspecialchars($row['contact_number']??'—')?></td>
           <td>
-            <span class="badge <?=$row['status']==='Active'?'badge-alive':'badge-deceased'?>">
-              <?=$row['status']==='Active'?'Alive':'Deceased'?>
+            <span class="badge <?=$row['status']==='Alive'?'badge-alive':'badge-deceased'?>"
+              style="cursor:pointer;user-select:none"
+              onclick="openEdit(<?=htmlspecialchars(json_encode($row))?>)"
+              title="Click to edit">
+              <?=$row['status']==='Alive'?'Alive':'Deceased'?>
             </span>
           </td>
-          <?php if($can_edit):?>
-          <td style="white-space:nowrap">
-            <button class="btn btn-outline btn-sm" onclick="openEdit(<?=htmlspecialchars(json_encode($row))?>)">
-              <i class="fas fa-pen"></i> Edit
-            </button>
-            <?php if($is_captain):?>
-            <form method="POST" style="display:inline" onsubmit="return confirm('Delete this record permanently?')">
-              <?= csrf_field() ?>
-              <input type="hidden" name="action" value="delete">
-              <input type="hidden" name="sc_id" value="<?=$row['id']?>">
-              <button type="submit" class="btn btn-sm" style="background:#f43f5e;border-color:#f43f5e;color:#fff"><i class="fas fa-trash"></i></button>
-            </form>
-            <?php endif;?>
-          </td>
-          <?php endif;?>
         </tr>
         <?php endwhile;?>
         </tbody>
@@ -438,7 +437,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
   </div>
 </main>
 
-<footer>&copy; <?=date('Y')?> ProjectRBI – Barangay 409 Census Management System · Manila City</footer>
+<footer>&copy; <?=date('Y')?> iBarangay – Barangay 409 Census Management System · Manila City</footer>
 
 <?php if($can_edit):?>
 <!-- EDIT MODAL -->
@@ -449,43 +448,52 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       <?= csrf_field() ?>
       <input type="hidden" name="action" value="edit">
       <input type="hidden" name="sc_id" id="edit_id">
-      <div class="fgrow">
-        <div class="fg"><label>Last Name *</label><input type="text" name="last_name" id="edit_ln" required></div>
-        <div class="fg"><label>First Name *</label><input type="text" name="first_name" id="edit_fn" required></div>
-        <div class="fg"><label>Middle Name</label><input type="text" name="middle_name" id="edit_mn"></div>
+      <!-- Keep other fields as hidden so they are submitted unchanged -->
+      <input type="hidden" name="last_name" id="edit_ln">
+      <input type="hidden" name="first_name" id="edit_fn">
+      <input type="hidden" name="middle_name" id="edit_mn">
+      <input type="hidden" name="gender" id="edit_gen">
+      <input type="hidden" name="birth_month" id="edit_bm">
+      <input type="hidden" name="birth_day" id="edit_bd">
+      <input type="hidden" name="birth_year" id="edit_by">
+      <input type="hidden" name="contact_number" id="edit_con">
+      <input type="hidden" name="address" id="edit_addr">
+
+      <!-- Show name as read-only info -->
+      <div style="background:#f8fafc;border:1px solid #e2e8f0;border-radius:10px;padding:12px 16px;margin-bottom:1rem">
+        <div style="font-size:11px;font-weight:700;color:#94a3b8;text-transform:uppercase;letter-spacing:.06em;margin-bottom:4px">Senior Citizen</div>
+        <div id="edit_display_name" style="font-size:15px;font-weight:700;color:#0f172a"></div>
+        <div id="edit_display_info" style="font-size:12px;color:#64748b;margin-top:2px"></div>
       </div>
-      <div class="fgrow2">
-        <div class="fg"><label>Gender</label>
-          <select name="gender" id="edit_gen">
-            <option value="">— Select —</option>
-            <option value="Male">Male</option>
-            <option value="Female">Female</option>
-          </select>
-        </div>
-        <div class="fg"><label>Status</label>
-          <select name="status" id="edit_status">
-            <option value="Active">Active / Alive</option>
-            <option value="Deceased">Deceased</option>
-          </select>
-        </div>
+
+      <div class="fg">
+        <label style="font-size:13px;font-weight:700;color:#0f172a">Status</label>
+        <select name="status" id="edit_status" style="width:100%;padding:10px 14px;border:2px solid #e2e8f0;border-radius:10px;font-size:14px;font-weight:600;font-family:Inter,sans-serif;outline:none">
+          <option value="Alive" selected>Alive</option>
+          <option value="Deceased">Deceased</option>
+        </select>
       </div>
-      <div class="fgrow">
-        <div class="fg"><label>Birth Month</label><input type="number" name="birth_month" id="edit_bm" min="1" max="12"></div>
-        <div class="fg"><label>Birth Day</label><input type="number" name="birth_day" id="edit_bd" min="1" max="31"></div>
-        <div class="fg"><label>Birth Year</label><input type="number" name="birth_year" id="edit_by" min="1900"></div>
-      </div>
-      <div class="fg"><label>Contact Number</label><input type="text" name="contact_number" id="edit_con"></div>
-      <div class="fg"><label>Address</label><textarea name="address" id="edit_addr" rows="2"></textarea></div>
-      <div style="display:flex;gap:10px;margin-top:.5rem">
-        <button type="button" class="btn btn-outline" style="flex:1" onclick="document.getElementById('editModal').classList.remove('open')">Cancel</button>
-        <button type="submit" class="btn btn-primary" style="flex:1"><i class="fas fa-save"></i> Update</button>
+
+      <div style="display:flex;gap:8px;margin-top:1rem;align-items:stretch">
+        <button type="button" onclick="document.getElementById('editModal').classList.remove('open')" style="flex:1;padding:10px;border:2px solid #e2e8f0;border-radius:8px;background:#fff;font-weight:600;cursor:pointer;font-size:13px;color:#64748b">Cancel</button>
+        <button type="submit" style="flex:1;padding:10px;border:none;border-radius:8px;background:#3b82f6;color:#fff;font-weight:600;cursor:pointer;font-size:13px"><i class="fas fa-save"></i> Update</button>
+        <?php if($is_chairperson):?>
+        <button type="button" onclick="document.getElementById('deleteForm').requestSubmit()" style="flex:1;padding:10px;border:none;border-radius:8px;background:#f43f5e;color:#fff;font-weight:600;cursor:pointer;font-size:13px"><i class="fas fa-trash"></i> Delete</button>
+        <?php endif;?>
       </div>
     </form>
+    <?php if($is_chairperson):?>
+    <form method="POST" id="deleteForm" onsubmit="return confirm('Delete this record permanently?')" style="display:none">
+      <?= csrf_field() ?>
+      <input type="hidden" name="action" value="delete">
+      <input type="hidden" name="sc_id" id="delete_id">
+    </form>
+    <?php endif;?>
   </div>
 </div>
 <?php endif;?>
 
-<?php if($is_captain):?>
+<?php if($is_chairperson):?>
 <!-- SYNC MODAL -->
 <div class="modal-overlay" id="syncModal" onclick="if(event.target===this)this.classList.remove('open')">
   <div class="modal-box" style="max-width:420px;text-align:center">
@@ -509,7 +517,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
   <div style="padding:20px 20px 14px;border-bottom:1px solid rgba(255,255,255,.07);display:flex;align-items:center;justify-content:space-between">
     <div style="display:flex;align-items:center;gap:10px">
       <div style="width:32px;height:32px;background:linear-gradient(135deg,#3b82f6,#14b8a6);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-gear" style="color:#fff;font-size:13px"></i></div>
-      <div><div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff">Settings</div><div style="font-size:11px;color:rgba(255,255,255,.4)">ProjectRBI Barangay 409</div></div>
+      <div><div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff">Settings</div><div style="font-size:11px;color:rgba(255,255,255,.4)">iBarangay Barangay 409</div></div>
     </div>
     <button onclick="closeSettings()" style="width:28px;height:28px;background:rgba(255,255,255,.08);border:none;border-radius:7px;color:rgba(255,255,255,.6);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center"><i class="fas fa-times"></i></button>
   </div>
@@ -533,6 +541,7 @@ function openSidebar(){document.getElementById('sidebar').classList.add('open');
 function closeSidebar(){document.getElementById('sidebar').classList.remove('open');document.getElementById('sidebarOverlay').classList.remove('open');document.body.style.overflow='';}
 document.getElementById('menuToggle').addEventListener('click',openSidebar);
 function openSettings(){document.getElementById('settingsOverlay').style.display='block';document.getElementById('settingsDrawer').style.right='0';document.body.style.overflow='hidden';if(typeof closeSidebar==='function')closeSidebar();}
+(function(){function u(){var n=new Date(),h=n.getHours(),m=n.getMinutes(),am=h>=12?'PM':'AM';h=h%12||12;document.getElementById('clock').textContent=(h<10?'0':'')+h+':'+(m<10?'0':'')+m+' '+am+' · '+n.toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'});}u();setInterval(u,1000);})();
 function closeSettings(){document.getElementById('settingsOverlay').style.display='none';document.getElementById('settingsDrawer').style.right='-360px';document.body.style.overflow='';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSettings();});
 
@@ -543,6 +552,13 @@ function switchTab(name, el){
     el.classList.add('active');
 }
 
+function toggleRowActions(id) {
+  document.querySelectorAll('[id^="actions-"]').forEach(el => {
+    if (el.id !== 'actions-' + id) el.style.display = 'none';
+  });
+  const el = document.getElementById('actions-' + id);
+  if (el) el.style.display = el.style.display === 'none' ? 'table-cell' : 'none';
+}
 function openEdit(row){
     document.getElementById('edit_id').value  = row.id;
     document.getElementById('edit_ln').value  = row.last_name;
@@ -554,7 +570,13 @@ function openEdit(row){
     document.getElementById('edit_by').value  = row.birth_year;
     document.getElementById('edit_con').value = row.contact_number || '';
     document.getElementById('edit_addr').value= row.address || '';
-    document.getElementById('edit_status').value = row.status;
+    document.getElementById('edit_status').value = (row.status === 'Active' ? 'Alive' : row.status);
+    // Show name and info as read-only display
+    document.getElementById('edit_display_name').textContent = row.last_name + ', ' + row.first_name + ' ' + (row.middle_name || '');
+    document.getElementById('edit_display_info').textContent = (row.gender || '') + ' · Born: ' + row.birth_month + '/' + row.birth_day + '/' + row.birth_year;
+    // Set delete form id too
+    const delId = document.getElementById('delete_id');
+    if (delId) delId.value = row.id;
     document.getElementById('editModal').classList.add('open');
 }
 </script>

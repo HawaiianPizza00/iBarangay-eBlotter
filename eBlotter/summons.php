@@ -7,7 +7,8 @@ $case_id = trim($_GET['case_id'] ?? '');
 // auth.php; fallback for safety
 if (!function_exists("verifyCurrentUserOrChairPassword")) {
     function verifyCurrentUserOrChairPassword(mysqli $conn, string $attempt): bool {
-        if (isChairperson()) {
+        // Chairperson and Super Admin verify their OWN password
+        if (isChairperson() || isSuperAdmin()) {
             $uid = currentUser()['id'];
             $s = $conn->prepare("SELECT password FROM admins WHERE id=? LIMIT 1");
             if (!$s) return false;
@@ -15,6 +16,7 @@ if (!function_exists("verifyCurrentUserOrChairPassword")) {
             $row = $s->get_result()->fetch_assoc();
             return $row && password_verify($attempt, $row['password']);
         }
+        // Secretary must use Chairperson's password
         return verifyChairpersonPassword($conn, $attempt);
     }
 }
@@ -40,6 +42,22 @@ $today = date('F d, Y');
 $cFull = $case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '';
 $rFull = $case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']) : '';
 $signerName = getSignerName($conn);
+// Load multiple parties — fall back to blotter_cases columns for old records
+$_p    = getCaseParties($conn, $case_id);
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
+// Load all parties (multiple complainants/respondents)
+$_parties  = getCaseParties($conn, $case_id);
+$cFull     = !empty($_parties['complainant'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull     = !empty($_parties['respondent'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
 $active_page = 'summons';
 
 // load previously saved summons data
@@ -116,7 +134,8 @@ function sv($saved, $key, $fallback='') {
       outline:none !important;
       background:transparent !important;
     }
-    .doc-body .underline-input{display:block !important;width:100% !important;text-align:center !important;margin-bottom:.1cm !important;padding:.05cm 0 !important;}
+    .doc-body .underline-input{display:block !important;width:auto !important;text-align:center !important;margin:0 auto .15cm auto !important;padding:.05cm .3cm !important;}
+
     .doc-body .ref-line{font-size:9.5pt !important;min-width:3cm;text-align:center !important;}
     .doc-body .il{text-align:center !important;}
 
@@ -136,7 +155,7 @@ function sv($saved, $key, $fallback='') {
     /* Keep name fields inline — prevent eblotter.css from making them block */
     .return-options input.il{display:inline !important;vertical-align:baseline !important;width:auto !important;}
     .doc-body input[type="text"]{display:inline !important;vertical-align:baseline !important;width:auto !important;}
-    .doc-body .underline-input{display:block !important;width:100% !important;}
+    .doc-body .underline-input{display:block !important;width:auto !important;text-align:center !important;margin:0 auto .15cm auto !important;padding:.05cm .3cm !important;}
     .doc-body .ref-line{display:inline !important;}
     .return-options br + input.il { margin-top:.1cm; }
 
@@ -278,11 +297,29 @@ include '_eb_hero.php';
     <!-- PARTY + CASE NO BLOCK -->
     <div class="party-block">
       <div class="party-col">
-        <input type="text" class="underline-input" id="complainantInput" value="<?= htmlspecialchars($cFull) ?>" autocomplete="off">
-        <div class="small-label" style="text-align:center;">Complainant/s</div>
-        <div style="font-style:italic;font-size:9.5pt;margin:.2cm 0;text-align:center;">-against-</div>
-        <input type="text" class="underline-input" value="<?= htmlspecialchars($rFull) ?>" autocomplete="off">
-        <div class="small-label" style="text-align:center;">Respondent/s</div>
+        <?php
+        // Complainants — one underline per person
+        $cParties = !empty($_parties['complainant'])
+            ? $_parties['complainant']
+            : [['first_name'=>$case['complainant_first']??'','middle_name'=>$case['complainant_middle']??'','last_name'=>$case['complainant_last']??'']];
+        foreach ($cParties as $cp):
+            $nm = trim($cp['first_name'].' '.($cp['middle_name']?$cp['middle_name'].' ':'').$cp['last_name']);
+        ?>
+        <input type="text" class="underline-input" id="complainantInput" value="<?= htmlspecialchars($nm) ?>" autocomplete="off">
+        <?php endforeach; ?>
+        <div class="small-label" style="text-align:center;margin-top:.05cm; width:170px">Complainant/s</div>
+        <div style="font-style:italic;font-size:9.5pt;margin:.5cm 0;text-align:center; width:180px">-against-</div>
+        <?php
+        // Respondents — one underline per person
+        $rParties = !empty($_parties['respondent'])
+            ? $_parties['respondent']
+            : [['first_name'=>$case['respondent_first']??'','middle_name'=>$case['respondent_middle']??'','last_name'=>$case['respondent_last']??'']];
+        foreach ($rParties as $rp):
+            $nm = trim($rp['first_name'].' '.($rp['middle_name']?$rp['middle_name'].' ':'').$rp['last_name']);
+        ?>
+        <input type="text" class="underline-input" value="<?= htmlspecialchars($nm) ?>" autocomplete="off">
+        <?php endforeach; ?>
+        <div class="small-label" style="text-align:center;margin-top:.05cm; width:170px">Respondent/s</div>
       </div>
       <div class="ref-col">
         <div class="ref-row">

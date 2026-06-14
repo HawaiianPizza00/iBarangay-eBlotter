@@ -9,7 +9,7 @@ $total    = (int)$conn->query("SELECT COUNT(*) AS t FROM pets")->fetch_assoc()['
 ?>
 <!DOCTYPE html><html lang="en"><head>
 <meta charset="UTF-8">
-<title>Pets Debug – ProjectRBI</title>
+<title>Pets Debug – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
 <style>
 body{font-family:Inter,sans-serif;background:#f1f5f9;padding:2rem;color:#0f172a}

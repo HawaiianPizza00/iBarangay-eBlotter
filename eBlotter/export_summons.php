@@ -39,8 +39,14 @@ if ($case_id) {
     $stmt->bind_param('s',$case_id); $stmt->execute();
     $case = $stmt->get_result()->fetch_assoc();
 }
-$cFull = $case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '';
-$rFull = $case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last'])   : '';
+// Multiple parties support
+$_p    = ($case_id && function_exists('getCaseParties')) ? getCaseParties($conn, $case_id) : ['complainant'=>[],'respondent'=>[]];
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : ($case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '');
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : ($case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']) : '');
 if (empty($to_name)) $to_name = $rFull;
 $disp  = $case ? $case['disposition'] : ''; 
 
@@ -95,7 +101,7 @@ class SummonsPDF extends FPDF {
         $this->SetFont('Times', 'B', 13);
         $this->SetTextColor(150, 150, 150);
 
-        $label = 'DIGITAL COPY - NOT VALID IF UNSIGNED';
+        $label = 'DIGITAL COPY - NOT VALID IF NOT SIGNED';
 
         $k      = $this->k;
         $fontPt = 20;

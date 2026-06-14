@@ -3,7 +3,7 @@ session_start();
 if (!isset($_SESSION['admin'])) { header("Location: admin.php"); exit(); }
 include 'Residents_DB.php';
 include 'role_helper.php';
-if($is_kagawad){ header("Location: Home.php?denied=residents"); exit(); }
+if(!$is_superadmin && $is_kagawad){ header("Location: Home.php?denied=residents"); exit(); }
 include 'generate_id.php';
 
 $ip     = $_SERVER['REMOTE_ADDR'];
@@ -51,7 +51,7 @@ $f_gender     = $_GET['gender'] ?? '';
 $f_marital    = $_GET['marital_status'] ?? '';
 $show_hidden  = isset($_GET['show_hidden']) && $_GET['show_hidden'] == '1';
 
-if ($list_unlocked || $is_kagawad) {
+if ($list_unlocked || $is_kagawad || $is_superadmin) {
     // Ensure resident_code column exists (safe migration)
     ensureResidentCodeColumn($conn);
     // Ensure geocoding columns exist
@@ -139,7 +139,7 @@ function v2($r,$k){return htmlspecialchars($r[$k]??'');}
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Residents – ProjectRBI</title>
+<title>Residents – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <link rel="stylesheet" href="assets/css/main.css?v=<?=filemtime(__DIR__.'/assets/css/main.css')?>"/>
@@ -175,8 +175,8 @@ main{padding:1.5rem;max-width:1400px;margin:0 auto}
 /* ── TOOLBAR ── */
 .toolbar-card{background:#fff;border:1px solid #e2e8f0;border-radius:12px;padding:1rem 1.25rem;margin-bottom:1rem}
 .search-wrap{position:relative}
-.search-wrap i{position:absolute;left:12px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:13px}
-.search-input{width:100%;min-width:180px;padding:9px 12px 9px 36px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:'Inter',sans-serif;color:#0f172a;outline:none;transition:border .2s}
+.search-wrap i{position:absolute;left:13px;top:50%;transform:translateY(-50%);color:#94a3b8;font-size:13px;pointer-events:none;z-index:1}
+.search-input{width:100%;min-width:180px;padding:9px 12px 9px 38px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:'Inter',sans-serif;color:#0f172a;outline:none;transition:border .2s}
 .search-input:focus{border-color:#3b82f6}
 .filter-sel{padding:9px 12px;border:1px solid #e2e8f0;border-radius:8px;font-size:13px;font-family:'Inter',sans-serif;color:#0f172a;outline:none}
 .filter-sel:focus{border-color:#3b82f6}
@@ -275,7 +275,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
 .pw-eye{position:absolute;right:12px;background:none;border:none;cursor:pointer;
   color:#94a3b8;font-size:14px;padding:4px;transition:color .2s;z-index:2}
 .pw-eye:hover{color:#3b82f6}
-.topbar{position:sticky;top:0;z-index:200}
+.topbar-time{font-size:12px;color:rgba(255,255,255,.5);background:rgba(255,255,255,.06);padding:4px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.08);white-space:nowrap}
 </style>
 </head>
 <body>
@@ -293,20 +293,18 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
     <div class="unlock-info" style="background:rgba(251,191,36,.1);border-color:rgba(251,191,36,.2)">
       <span class="unlock-dot" style="background:#fbbf24"></span> Kagawad Mode
     </div>
-    <div title="Kagawad Viewer" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;background:rgba(148,163,184,.15);border:1px solid rgba(148,163,184,.3)">
-      <i class="fas fa-eye" style="font-size:12px;color:#94a3b8"></i>
-    </div>
-    <?php elseif($list_unlocked): ?>
-    <div title="<?=$rbadge['label']?>" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;<?php if($is_captain): ?>background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.3);color:#fbbf24;<?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.3);color:#93c5fd;<?php else: ?>background:rgba(148,163,184,.15);border:1px solid rgba(148,163,184,.3);color:#94a3b8;<?php endif; ?>">
-      <i class="fas <?=$rbadge['icon']?>" style="font-size:12px"></i>
-    </div>
-    <?php if($can_register): ?>
-    <a href="Register.php" class="btn btn-primary" style="font-size:13px"><i class="fas fa-user-plus"></i> Register</a>
     <?php endif; ?>
-    <?php else: ?>
-    <div title="<?=$rbadge['label']?>" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;<?php if($is_captain): ?>background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.3);color:#fbbf24;<?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.3);color:#93c5fd;<?php else: ?>background:rgba(148,163,184,.15);border:1px solid rgba(148,163,184,.3);color:#94a3b8;<?php endif; ?>">
-      <i class="fas <?=$rbadge['icon']?>" style="font-size:12px"></i>
+    <div style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
+      <?php if($is_superadmin): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);
+      <?php elseif($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
+      <?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);
+      <?php elseif($is_kagawad): ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);
+      <?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
+      <i class="fas <?=$rbadge['icon']?>"></i> <?=$rbadge['label']?>
     </div>
+    <div class="topbar-time" id="clock"></div>
+    <?php if($list_unlocked && $can_register): ?>
+    <a href="Register.php" class="btn btn-primary" style="font-size:13px"><i class="fas fa-user-plus"></i> Register</a>
     <?php endif; ?>
     <button class="menu-toggle" id="menuToggle"><span></span><span></span><span></span></button>
   </div>
@@ -314,13 +312,13 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
 
 <!-- SIDEBAR -->
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
-<aside class="sidebar" id="sidebar">
+<aside class="sidebar" id="sidebar" style="overflow-y:auto;">
   <div class="sidebar-head">
     <div class="sidebar-head-brand">
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div></div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
   <div style="padding:14px 12px 6px">
@@ -356,7 +354,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       </div>
       <div>
         <div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff">Settings</div>
-        <div style="font-size:11px;color:rgba(255,255,255,.4)">ProjectRBI Barangay 409</div>
+        <div style="font-size:11px;color:rgba(255,255,255,.4)">iBarangay Barangay 409</div>
       </div>
     </div>
     <button onclick="closeSettings()" style="width:28px;height:28px;background:rgba(255,255,255,.08);border:none;border-radius:7px;color:rgba(255,255,255,.6);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center">
@@ -364,16 +362,6 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
     </button>
   </div>
   <div style="flex:1;overflow-y:auto;padding:16px">
-    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Appearance</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.05);border-radius:10px;padding:12px 14px;margin-bottom:8px">
-      <div style="display:flex;align-items:center;gap:10px">
-        <div style="width:30px;height:30px;background:rgba(255,255,255,.08);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-circle-half-stroke" style="color:#94a3b8;font-size:13px"></i></div>
-        <div><div style="font-size:13px;font-weight:600;color:#fff">Dark Mode</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Toggle dark/light theme</div></div>
-      </div>
-      <button id="darkToggle" onclick="toggleDarkMode()" style="width:42px;height:24px;border-radius:12px;background:#475569;border:none;cursor:pointer;position:relative;transition:background .25s;flex-shrink:0">
-        <span id="darkThumb" style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;transition:left .25s"></span>
-      </button>
-    </div>
     <?php if(!$is_kagawad): ?>
     <!-- DATA SECTION -->
     <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Residents Data</div>
@@ -441,16 +429,6 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
     </div>
     <?php endif; // !$is_kagawad data section ?>
 
-    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Actions</div>
-    <button onclick="window.print()" style="width:100%;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);border:none;border-radius:10px;padding:12px 14px;margin-bottom:8px;cursor:pointer;transition:all .2s" onmouseover="this.style.background='rgba(255,255,255,.1)'" onmouseout="this.style.background='rgba(255,255,255,.05)'">
-      <div style="width:30px;height:30px;background:rgba(255,255,255,.08);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fas fa-print" style="color:#94a3b8;font-size:13px"></i></div>
-      <div style="text-align:left"><div style="font-size:13px;font-weight:600;color:#fff">Print List</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Print current residents view</div></div>
-    </button>
-    <a href="signatory_settings.php" style="width:100%;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);border:none;border-radius:10px;padding:12px 14px;margin-bottom:8px;text-decoration:none">
-      <div style="width:30px;height:30px;background:rgba(139,92,246,.15);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fas fa-pen-nib" style="color:#a78bfa;font-size:13px"></i></div>
-      <div style="text-align:left"><div style="font-size:13px;font-weight:600;color:#fff">Signatory Settings</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Edit names on printed documents</div></div>
-    </a>
-
   </div>
   <div style="padding:14px 16px;border-top:1px solid rgba(255,255,255,.07)">
     <a href="logout.php" style="display:flex;align-items:center;gap:10px;background:rgba(244,63,94,.1);border:1px solid rgba(244,63,94,.25);border-radius:10px;padding:12px 14px;text-decoration:none">
@@ -461,7 +439,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
 </div>
 
 <!-- HERO -->
-<div style="background:linear-gradient(to right,rgba(15,23,42,.85),rgba(15,23,42,.55)),url('eBlotter/images/Barangay_officials_409.png') center right 34%/cover no-repeat;padding:2.5rem 2rem;min-height:300px;display:flex;align-items:center">
+<div style="background:linear-gradient(to right,rgba(15,23,42,.85),rgba(15,23,42,.55)),url('eBlotter/images/Barangay_officials_409.png') center right 34%/cover no-repeat;padding:1.5rem 2rem;min-height:200px;display:flex;align-items:center">
   <div style="max-width:1200px;width:100%">
     <h1 style="font-family:'Syne',sans-serif;font-size:1.8rem;font-weight:800;color:#fff;margin:0 0 .35rem"><i class="fas fa-users" style="margin-right:.5rem;opacity:.8"></i>Residents List</h1>
     <?php if($is_kagawad || !$list_unlocked):?>
@@ -579,25 +557,24 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       <!-- Row 1: Search bar -->
       <div style="display:flex;gap:8px;margin-bottom:10px">
         <div class="search-wrap" style="flex:1">
-          <i class="fas fa-search"></i>
           <input type="text" name="search" class="search-input" placeholder="Search name, address, resident ID..." value="<?=htmlspecialchars($search)?>">
         </div>
       </div>
       <!-- Row 2: Filters + buttons -->
-      <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
-        <select name="gender" class="filter-sel" onchange="this.form.submit()" style="flex:1;min-width:130px">
+      <div style="display:flex;align-items:stretch;gap:8px;flex-wrap:wrap">
+        <select name="gender" class="filter-sel" onchange="this.form.submit()" style="flex:1;min-width:130px;height:38px;box-sizing:border-box;">
           <option value="">All Genders</option>
           <option value="Male"   <?=$f_gender==='Male'  ?'selected':''?>>Male</option>
           <option value="Female" <?=$f_gender==='Female'?'selected':''?>>Female</option>
         </select>
-        <select name="marital_status" class="filter-sel" onchange="this.form.submit()" style="flex:1;min-width:150px">
+        <select name="marital_status" class="filter-sel" onchange="this.form.submit()" style="flex:1;min-width:150px;height:38px;box-sizing:border-box;">
           <option value="">All Marital Status</option>
           <option value="Single"  <?=$f_marital==='Single' ?'selected':''?>>Single</option>
           <option value="Married" <?=$f_marital==='Married'?'selected':''?>>Married</option>
           <option value="Widowed" <?=$f_marital==='Widowed'?'selected':''?>>Widowed</option>
         </select>
-        <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Search</button>
-        <a href="Display_List.php" class="btn btn-outline btn-sm"><i class="fas fa-rotate-left"></i> Reset</a>
+        <button type="submit" class="btn btn-primary btn-sm" style="height:38px;box-sizing:border-box;padding:0 1rem;display:inline-flex;align-items:center;gap:.4rem;"><i class="fas fa-search"></i> Search</button>
+        <a href="Display_List.php" class="btn btn-outline btn-sm" style="height:38px;box-sizing:border-box;padding:0 1rem;display:inline-flex;align-items:center;gap:.4rem;"><i class="fas fa-rotate-left"></i> Reset</a>
       </div>
       </form>
   </div>
@@ -708,7 +685,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
           <div class="detail-grid">
             <div class="dg"><label>Education</label><p><?=v2($head,'education')?:'-'?></p></div>
             <div class="dg"><label>Employment</label><p><?=v2($head,'employment_status')?><?=$head['employment_status']==='Employed'?' – '.v2($head,'occupation'):''?></p></div>
-            <div class="dg"><label>Senior</label><p><?=v2($head,'is_senior')?></p></div>
+            <div class="dg"><label>Senior</label><p><?=v2($head,'is_senior')?><?php if($head['is_senior']==='Yes' && !empty($head['osca_id'])): ?> – <span style="font-size:11px;color:#64748b">OSCA: <?=htmlspecialchars($head['osca_id'])?></span><?php endif; ?></p></div>
             <div class="dg"><label>PWD</label><p><?=v2($head,'pwd_status')?><?=$head['pwd_status']==='Yes'?' – '.v2($head,'disability_type'):''?></p></div>
             <div class="dg"><label>Solo Parent</label><p><?=v2($head,'solo_parent_status')?></p></div>
           </div>
@@ -771,6 +748,9 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
             <div class="dg"><label>Employment</label><p><?=v2($mem,'employment_status')?></p></div>
             <div class="dg"><label>Voter</label><p><?=v2($mem,'voter')?></p></div>
             <div class="dg"><label>PWD</label><p><?=v2($mem,'pwd_status')?></p></div>
+            <?php if($mem['is_senior']==='Yes'): ?>
+            <div class="dg"><label>Senior</label><p>Yes<?php if(!empty($mem['osca_id'])): ?> – <span style="font-size:11px;color:#64748b">OSCA: <?=htmlspecialchars($mem['osca_id'])?></span><?php endif; ?></p></div>
+            <?php endif; ?>
           </div>
           <?php if(!empty($pets_by[$mem['id']])):?>
           <hr class="dhr">
@@ -839,7 +819,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
 <?php endif; // end list_unlocked ?>
 </main>
 
-<footer>&copy; <?=date('Y')?> ProjectRBI – Barangay 409 Census Management System · Manila City · All rights reserved.</footer>
+<footer>&copy; <?=date('Y')?> iBarangay – Barangay 409 Management System · Manila City</footer>
 
 <!-- Export Modal -->
 <div class="modal" id="exportModal">
@@ -903,6 +883,7 @@ function openSidebar(){document.getElementById('sidebar').classList.add('open');
 function closeSidebar(){document.getElementById('sidebar').classList.remove('open');document.getElementById('sidebarOverlay').classList.remove('open');document.body.style.overflow='';}
 document.getElementById('menuToggle').addEventListener('click',openSidebar);
 document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSidebar();document.querySelectorAll('.modal.show').forEach(m=>m.classList.remove('show'));}});
+(function(){function u(){var n=new Date(),h=n.getHours(),m=n.getMinutes(),am=h>=12?'PM':'AM';h=h%12||12;var el=document.getElementById('clock');if(el)el.textContent=n.toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})+' '+(h<10?'0':'')+h+':'+(m<10?'0':'')+m+' '+am;}u();setInterval(u,1000);})();
 
 // Password gate
 function unlockList(){
@@ -1283,10 +1264,7 @@ function openSettingsImportModal(){ closeSettings(); setTimeout(()=>openImportMo
 function openSettings(){document.getElementById('settingsOverlay').style.display='block';document.getElementById('settingsDrawer').style.right='0';document.body.style.overflow='hidden';if(typeof closeSidebar==='function')closeSidebar();}
 function closeSettings(){document.getElementById('settingsOverlay').style.display='none';document.getElementById('settingsDrawer').style.right='-360px';document.body.style.overflow='';}
 document.addEventListener('keydown',e=>{if(e.key==='Escape')closeSettings();});
-let darkMode=localStorage.getItem('rbi_dark')==='1';
-function applyDark(on){document.body.classList.toggle('dark-mode',on);const th=document.getElementById('darkThumb'),tg=document.getElementById('darkToggle');if(th)th.style.left=on?'21px':'3px';if(tg)tg.style.background=on?'#3b82f6':'#475569';document.documentElement.style.setProperty('--bg',on?'#0f172a':'#f8fafc');document.documentElement.style.setProperty('--card',on?'#1e293b':'#ffffff');document.documentElement.style.setProperty('--border',on?'#334155':'#e2e8f0');document.documentElement.style.setProperty('--text',on?'#e2e8f0':'#0f172a');}
-applyDark(darkMode);
-function toggleDarkMode(){darkMode=!darkMode;localStorage.setItem('rbi_dark',darkMode?'1':'0');applyDark(darkMode);}
+// 
 </script>
 </body>
 </html>

@@ -20,7 +20,7 @@ $queries = [
 ];
 
 $ctx = stream_context_create(['http'=>[
-    'header'  => "User-Agent: ProjectRBI-Barangay409/1.0\r\n",
+    'header'  => "User-Agent: iBarangay-Barangay409/1.0\r\n",
     'timeout' => 10,
 ]]);
 

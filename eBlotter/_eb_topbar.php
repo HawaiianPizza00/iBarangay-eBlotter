@@ -3,12 +3,14 @@ $_ebU       = currentUser();
 $_ebRole    = $_ebU['role']      ?? 'kagawad';
 $_ebName    = $_ebU['full_name'] ?? $_ebU['username'] ?? 'User';
 $_ebBadge   = match($_ebRole) {
-    'chairperson' => ['icon'=>'fa-crown',    'label'=>'Chairperson', 'color'=>'#fbbf24'],
-    'secretary'   => ['icon'=>'fa-user-tie', 'label'=>'Secretary',   'color'=>'#93c5fd'],
-    default       => ['icon'=>'fa-user',     'label'=>'Kagawad',     'color'=>'#94a3b8'],
+    'superadmin'  => ['icon'=>'fa-shield-halved', 'label'=>'Super Admin',      'color'=>'#f472b6'],
+    'chairperson' => ['icon'=>'fa-star',         'label'=>'Brgy. Chairperson','color'=>'#fbbf24'],
+    'secretary'   => ['icon'=>'fa-user-tie',      'label'=>'Secretary',        'color'=>'#93c5fd'],
+    default       => ['icon'=>'fa-user',          'label'=>'Kagawad',          'color'=>'#94a3b8'],
 };
-$_ebActive  = $active_page ?? '';
-$_ebIsGuest = ($_ebRole === 'kagawad');
+$_ebActive       = $active_page ?? '';
+$_ebIsGuest      = ($_ebRole === 'kagawad');
+$_ebIsSuperAdmin = ($_ebRole === 'superadmin');
 
 // eBlotter stats for sidebar
 $_sb_total    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases")->fetch_assoc()['t'] ?? 0);
@@ -47,8 +49,6 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
 .eb-sb-link:hover{background:rgba(255,255,255,.08);color:#fff}
 .eb-sb-link.active{background:rgba(59,130,246,.2);color:#93c5fd}
 .eb-sb-icon{width:28px;height:28px;border-radius:6px;background:rgba(255,255,255,.07);display:flex;align-items:center;justify-content:center;font-size:12px;flex-shrink:0}
-.eb-sb-settings{width:100%;display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:8px;background:rgba(59,130,246,.12);border:1px solid rgba(59,130,246,.2);color:#93c5fd;font-family:'Inter',sans-serif;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s}
-.eb-sb-settings:hover{background:rgba(59,130,246,.2)}
 .eb-sb-footer{margin-top:auto;padding:10px;border-top:1px solid rgba(255,255,255,.07);flex-shrink:0}
 </style>
 
@@ -65,7 +65,7 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
         <img src="images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
       <div>
-        <div style="font-size:13px;font-weight:600;color:#fff">ProjectRBI</div>
+        <div style="font-size:13px;font-weight:600;color:#fff">iBarangay</div>
         <div style="font-size:11px;color:rgba(255,255,255,.4)"><?= defined('BRGY_NAME') ? htmlspecialchars(BRGY_NAME) : 'Barangay' ?> &middot; Manila</div>
       </div>
     </div>
@@ -85,18 +85,19 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
     </div>
   </div>
 
-
-
   <!-- Main nav -->
   <div class="eb-sb-section">
     <div class="eb-sb-label">Main</div>
     <a href="../Home.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-house"></i></span> Dashboard</a>
     <?php if (!$_ebIsGuest): ?>
     <a href="../Register.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-user-plus"></i></span> Register Resident</a>
-    <?php if ($_ebRole === 'chairperson'): ?>
-    <a href="../manage_accounts.php" class="eb-sb-link"><span class="eb-sb-icon" style="background:rgba(245,158,11,.15);color:#f59e0b"><i class="fas fa-users-gear"></i></span> Manage Accounts</a>
-    <?php endif; ?>
     <a href="../Display_List.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-users"></i></span> Residents</a>
+    <?php endif; ?>
+    <?php if ($_ebIsSuperAdmin): ?>
+    <a href="../manage_accounts.php" class="eb-sb-link" style="color:rgba(244,114,182,.85)">
+      <span class="eb-sb-icon" style="background:rgba(244,114,182,.15);color:#f472b6"><i class="fas fa-users-gear"></i></span>
+      Manage Accounts
+    </a>
     <?php endif; ?>
   </div>
 
@@ -106,11 +107,24 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
     <a href="../RBI.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-clipboard-list"></i></span> RBI Report</a>
     <?php if (!$_ebIsGuest): ?>
     <a href="../data_tracking.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-database"></i></span> Document Tracking</a>
-    <a href="eblotter_home.php" class="eb-sb-link <?= $_ebActive==='home'?'active':'' ?>"><span class="eb-sb-icon"><i class="fas fa-shield-halved"></i></span> E-Blotter</a>
+    <a href="eblotter_home.php" class="eb-sb-link <?= $_ebActive==='home'?'active':'' ?>">
+      <span class="eb-sb-icon"><i class="fas fa-shield-halved"></i></span> E-Blotter
+    </a>
     <a href="../equipment.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-box-archive"></i></span> Equipment</a>
     <a href="../senior_citizen.php" class="eb-sb-link"><span class="eb-sb-icon"><i class="fas fa-person-cane"></i></span> Senior Citizens</a>
     <?php endif; ?>
   </div>
+
+  <?php if ($_ebIsSuperAdmin): ?>
+  <!-- Super Admin exclusive section -->
+  <div class="eb-sb-section">
+    <div class="eb-sb-label" style="color:rgba(244,114,182,.5)">Super Admin</div>
+    <a href="../signatory_settings.php" class="eb-sb-link" style="color:rgba(244,114,182,.85)">
+      <span class="eb-sb-icon" style="background:rgba(244,114,182,.15);color:#f472b6"><i class="fas fa-pen-nib"></i></span>
+      Signatory Settings
+    </a>
+  </div>
+  <?php endif; ?>
 
   <div class="eb-sb-footer"></div>
 </aside>
@@ -126,11 +140,15 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
     </span>
   </a>
   <div style="display:flex;align-items:center;gap:10px;flex-shrink:0">
-    <span style="display:flex;align-items:center;gap:6px;font-size:13px;font-weight:600;color:#fff;font-family:'Inter',sans-serif">
-      <i class="fas <?= $_ebBadge['icon'] ?>" style="color:<?= $_ebBadge['color'] ?>;font-size:13px"></i>
-      <?= htmlspecialchars($_ebName) ?>
-      <span style="font-size:11px;font-weight:400;color:rgba(255,255,255,.5)">(<?= $_ebBadge['label'] ?>)</span>
-    </span>
+    <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
+      <?php if($_ebRole==='superadmin'): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);
+      <?php elseif($_ebRole==='chairperson'): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
+      <?php elseif($_ebRole==='secretary'): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);
+      <?php else: ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);<?php endif; ?>">
+      <i class="fas <?= $_ebBadge['icon'] ?>" style="font-size:11px"></i>
+      <?= htmlspecialchars($_ebBadge['label']) ?>
+    </div>
+    <div class="topbar-clock" id="clock" style="font-size:12px;color:rgba(255,255,255,.5);background:rgba(255,255,255,.06);padding:4px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.08)"></div>
     <button onclick="ebOpenSidebar()" title="Menu"
       style="width:36px;height:36px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;cursor:pointer;padding:0;flex-shrink:0">
       <span style="display:block;width:16px;height:2px;border-radius:2px;background:#fff"></span>
@@ -144,6 +162,7 @@ $_sb_court    = (int)($conn->query("SELECT COUNT(*) AS t FROM blotter_cases WHER
 function ebOpenSidebar(){document.getElementById('ebSidebar').classList.add('open');document.getElementById('ebSidebarOverlay').classList.add('open');document.body.style.overflow='hidden';}
 function ebCloseSidebar(){document.getElementById('ebSidebar').classList.remove('open');document.getElementById('ebSidebarOverlay').classList.remove('open');document.body.style.overflow='';}
 document.addEventListener('keydown',function(e){if(e.key==='Escape')ebCloseSidebar();});
+(function(){function u(){var n=new Date(),h=n.getHours(),m=n.getMinutes(),am=h>=12?'PM':'AM';h=h%12||12;var el=document.getElementById('clock');if(el)el.textContent=n.toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})+' '+(h<10?'0':'')+h+':'+(m<10?'0':'')+m+' '+am;}u();setInterval(u,1000);})();
 </script>
 
 <?php if (!empty($page_title) && ($active_page ?? '') !== 'home' && empty($hero_mode)): ?>

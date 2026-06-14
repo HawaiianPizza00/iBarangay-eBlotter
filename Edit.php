@@ -198,7 +198,7 @@ function sel($r, $k, $v) { return ($r[$k] ?? '') == $v ? 'selected' : ''; }
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Edit Resident – ProjectRBI</title>
+<title>Edit Resident – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <link rel="stylesheet" href="assets/css/main.css?v=<?=filemtime(__DIR__.'/assets/css/main.css')?>"/>
@@ -304,7 +304,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div></div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
   <div style="padding:14px 12px 6px">
@@ -332,7 +332,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
       </div>
       <div>
         <div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff">Settings</div>
-        <div style="font-size:11px;color:rgba(255,255,255,.4)">ProjectRBI Barangay 409</div>
+        <div style="font-size:11px;color:rgba(255,255,255,.4)">iBarangay Barangay 409</div>
       </div>
     </div>
     <button onclick="closeSettings()" style="width:28px;height:28px;background:rgba(255,255,255,.08);border:none;border-radius:7px;color:rgba(255,255,255,.6);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center">
@@ -668,7 +668,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
   <?php endif; ?>
 
 </main>
-<footer>&copy; <?=date('Y')?> ProjectRBI – Barangay 409 Census Management System · Manila City</footer>
+<footer>&copy; <?=date('Y')?> iBarangay – Barangay 409 Census Management System · Manila City</footer>
 
 <script>
 // Sidebar

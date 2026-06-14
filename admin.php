@@ -535,7 +535,7 @@ html,body{height:100%;overflow:hidden;font-family:'Inter',sans-serif}
     <!-- Hero copy -->
     <div class="lp-hero">
       <p class="lp-eyebrow">Digital Community Portal</p>
-      <h1 class="hero-title">Welcome to<br><span onclick="openLogin()">iBarangay 409</span></h1>
+      <h1 class="hero-title">Welcome to<br>iBarangay 409</h1>
       <p class="hero-desc">
         Your community's digital home. Browse barangay census data,
         demographic statistics, and community reports — all in one
@@ -744,7 +744,10 @@ function closeReset(){
   document.getElementById('resetOverlay').classList.remove('open');
   document.getElementById('resetBox').classList.remove('open');
 }
-document.addEventListener('keydown',function(e){if(e.key==='Escape'){closeLogin();closeReset();}});
+document.addEventListener('keydown',function(e){
+  if(e.key==='Escape'){closeLogin();closeReset();}
+  if(e.ctrlKey && e.key==='l'){e.preventDefault();openLogin();document.getElementById('loginUser').focus();}
+});
 <?php if(!empty($error)):?>
 document.addEventListener('DOMContentLoaded',openLogin);
 <?php endif;?>

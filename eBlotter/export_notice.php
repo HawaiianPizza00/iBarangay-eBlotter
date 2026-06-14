@@ -40,7 +40,14 @@ if ($case_id) {
     $stmt->bind_param('s', $case_id); $stmt->execute();
     $case = $stmt->get_result()->fetch_assoc();
 }
-$cFull = $case ? trim($case['complainant_first'] . ' ' . $case['complainant_middle'] . ' ' . $case['complainant_last']) : '';
+// Multiple parties support
+$_p    = ($case_id && function_exists('getCaseParties')) ? getCaseParties($conn, $case_id) : ['complainant'=>[],'respondent'=>[]];
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : ($case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '');
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : ($case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']) : '');
 if (empty($to_name)) $to_name = $cFull;
 
 require_once __DIR__ . '/barcode.php';
@@ -159,101 +166,71 @@ function drawNoticeCopy(FPDF $pdf, float $startY,
 }
  
 class NoticePDF extends FPDF {
-    public string $exportedBy='', $exportedAt='';
-    function Header() {
-        // Watermark
+    public string $exportedBy='', $exportedAt='', $case_id='';
+
+    function Header() { /* elements drawn per-copy manually */ }
+    function Footer() { /* elements drawn per-copy manually */ }
+
+    /** Watermark logo centered within this copy's half */
+    function drawCopyLogo(float $startY, float $copyH): void {
         $logo = __DIR__ . '/../eBlotter/images/Barangay_logo_409_1.png';
-
-        if(file_exists($logo)){
-            $pageW = $this->GetPageWidth();
-            $pageH = $this->GetPageHeight();
-
-            $size = 100;
-
-            $x = ($pageW - $size) / 2;
-            $y = ($pageH - $size) / 2;
-
-            $this->Image($logo, $x, $y, $size);
-        }
+        if (!file_exists($logo)) return;
+        $size  = 100;
+        $logoX = (210 - $size) / 2;
+        $logoY = $startY + ($copyH - $size) / 2;
+        $this->Image($logo, $logoX, $logoY, $size);
     }
 
-    function Footer() {
-        $this->SetY(-10);
-        $this->SetFont('Times', 'I', 7);
-        $this->SetTextColor(130, 130, 130);
-        $this->Cell(0, 4, 'Exported by: ' . $this->exportedBy . ' | ' . $this->exportedAt . '', 0, 0, 'C');
+    /** "DIGITAL COPY" rotated side strip scoped to this copy's vertical range */
+    function drawCopyStrip(float $startY, float $copyH): void {
+        $label   = 'DIGITAL COPY - NOT VALID IF NOT SIGNED';
+        $fontPt  = 18;
+        $stripX  = 8;
+        $stripW  = 6;
 
-        // DIGITAL COPY
-        $pageH  = $this->GetPageHeight();
-
-        $stripX = 8;
-        $stripW = 6;
-
-        $this->SetFont('Times', 'B', 12);
+        $this->SetFont('Times', 'B', $fontPt);
         $this->SetTextColor(150, 150, 150);
 
-        $label = 'DIGITAL COPY - NOT VALID IF UNSIGNED';
+        $textWidth   = $this->GetStringWidth($label);
+        $charCount   = strlen($label) - 1;
+        $charSpacing = max(0, ($copyH - $textWidth) / max(1, $charCount));
 
-        $k      = $this->k;
-        $fontPt = 18;
-
-        $textWidth = $this->GetStringWidth($label);
-
-        $targetHeight = ($pageH - 10);
-
-        $charCount = strlen($label) - 20;
-
-        $charSpacing = (
-            $targetHeight - $textWidth
-        ) / $charCount;
-
-
-        $sx = ($stripX + ($stripW / 2)) * $k;
-
-        $totalHeight = (
-            $textWidth +
-            ($charSpacing * $charCount)
-        ) * $k;
-
-        $startY = 5 * $k;
+        $k        = $this->k;
+        $pageH    = $this->GetPageHeight();
+        $sx       = ($stripX + $stripW / 2) * $k;
+        // PDF coords: y=0 is bottom of page; startY is mm from top
+        $startYpt = ($pageH - $startY - $copyH + 2) * $k;
 
         $this->_out('q');
-
-        $this->_out(sprintf(
-            '%.3F %.3F %.3F rg',
-            200 / 255,
-            200 / 255,
-            200 / 255
-        ));
-
+        $this->_out(sprintf('%.3F %.3F %.3F rg', 200/255, 200/255, 200/255));
         $this->_out('BT');
-
-        $this->_out(sprintf(
-            '/F%d %.4F Tf',
-            $this->CurrentFont['i'],
-            $fontPt
-        ));
-
-        $this->_out(sprintf(
-            '%.2F Tc',
-            $charSpacing
-        ));
-
-        // vertical rotation
-        $this->_out(sprintf(
-            '0 1 -1 0 %.4F %.4F Tm',
-            $sx,
-            $startY
-        ));
-
-        $this->_out(
-            '(' . $this->_escape($label) . ') Tj'
-        );
-
+        $this->_out(sprintf('/F%d %.4F Tf', $this->CurrentFont['i'], $fontPt));
+        $this->_out(sprintf('%.2F Tc', $charSpacing));
+        $this->_out(sprintf('0 1 -1 0 %.4F %.4F Tm', $sx, $startYpt));
+        $this->_out('(' . $this->_escape($label) . ') Tj');
         $this->_out('ET');
         $this->_out('Q');
+        $this->SetTextColor(0, 0, 0);
+    }
 
-        $this->SetTextColor(200, 200, 200);
+    /** Barcode + "Exported by" at the bottom of this copy — original sizes */
+    function drawCopyFooter(float $startY, float $copyH): void {
+        // Barcode — original dimensions preserved
+        if (!empty($this->case_id)) {
+            $barcodeX    = 120;
+            $barcodeH    = 14;    // original height
+            $barcodeNarW = 0.30;  // original narrow bar width
+            $barcodeY    = $startY + $copyH - 20;
+            draw_code128($this, $this->case_id, $barcodeX, $barcodeY, $barcodeH, $barcodeNarW);
+        }
+        // "Exported by" line
+        if (!empty($this->exportedBy)) {
+            $this->SetFont('Times', 'I', 7);
+            $this->SetTextColor(130, 130, 130);
+            $this->SetXY(22, $startY + $copyH - 4);
+            $this->Cell(166, 4, 'Exported by: ' . $this->exportedBy . '  |  ' . $this->exportedAt, 0, 0, 'C');
+            $this->SetTextColor(0, 0, 0);
+        }
     }
 }
 
@@ -264,16 +241,30 @@ $pdf->SetTitle('Notice of Hearing - ' . $case_id);
 $pdf->SetMargins(0, 0, 0);
 $pdf->AddPage();
 
-// Copy 1 (top half)
-$endY1 = drawNoticeCopy(
-    $pdf, 8,
+$u = currentUser();
+$pdf->exportedBy = $u ? $u['full_name'] : 'Unknown';
+$pdf->exportedAt = date('M d, Y h:i A');
+$pdf->case_id    = $case_id;
+
+// Each copy height — top copy starts at y=8, bottom copy starts at y=153 (after dashed line at 148)
+$copy1Y = 8;
+$copy1H = 140.0; // top copy height in mm
+$sepY   = 148;
+$copy2Y = $sepY + 5;
+$copy2H = 140.0; // bottom copy height in mm
+
+// ── Copy 1 (top half) ──
+$pdf->drawCopyLogo($copy1Y, $copy1H);
+$pdf->drawCopyStrip($copy1Y, $copy1H);
+drawNoticeCopy(
+    $pdf, $copy1Y,
     $to_name, $hear_day, $hear_mo, $hear_yr, $hear_time,
     $notif_day, $notif_mo, $notif_yr, true,
     getSignerName($conn)
 );
+$pdf->drawCopyFooter($copy1Y, $copy1H);
 
 // Dashed separator
-$sepY = 148;
 $pdf->SetDrawColor(140, 140, 140);
 $pdf->SetLineWidth(0.3);
 $x = 10;
@@ -282,28 +273,18 @@ while ($x < 200) {
     $x += 7;
 }
 
-// Copy 2 (bottom half)
+// ── Copy 2 (bottom half) ──
+$pdf->drawCopyLogo($copy2Y, $copy2H);
+$pdf->drawCopyStrip($copy2Y, $copy2H);
 drawNoticeCopy(
-    $pdf, $sepY + 5,
+    $pdf, $copy2Y,
     $to_name, $hear_day, $hear_mo, $hear_yr, $hear_time,
     $notif_day, $notif_mo, $notif_yr, false,
     getSignerName($conn)
 );
+$pdf->drawCopyFooter($copy2Y, $copy2H);
 
-$u = currentUser();
-$pdf->exportedBy = $u ? $u['full_name'] : 'Unknown';
-$pdf->exportedAt = date('M d, Y h:i A');
 markExported($conn, $case_id, 'NOTICE_OF_HEARING');
-
-//128 barcode using Case ID 
-if (!empty($case_id)) {
-    $barcodeX    = 120;   // left margin (mm)
-    $barcodeH    = 14;   // bar height (mm)
-    $barcodeNarW = 0.30; // narrow module width (mm)
-    //above the footer
-    $barcodeY = $pdf->GetPageHeight() - 25;
-    draw_code128($pdf, $case_id, $barcodeX, $barcodeY, $barcodeH, $barcodeNarW);
-}
 
 // Capture PDF string FIRST — only set flags if generation succeeds
 $savedBy = $u ? $u['full_name'] : 'Unknown';

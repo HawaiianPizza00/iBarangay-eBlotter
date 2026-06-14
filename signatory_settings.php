@@ -1,6 +1,11 @@
 <?php
 session_start();
 if (!isset($_SESSION['admin'])) { header('Location: admin.php'); exit(); }
+
+// Super Admin ONLY — no other role can access this page
+$_sa_role = $_SESSION['role'] ?? '';
+if ($_sa_role !== 'Super Admin') { header('Location: Home.php?denied=1'); exit(); }
+
 include 'Residents_DB.php';
 include 'role_helper.php';
 include 'signatory_helper.php';
@@ -26,9 +31,16 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST' && ($_POST['form_section'] ?? '') === 
         if (trim($rk) === 'captain') $captain_name = trim($names[$i] ?? '');
     }
 
-    if ($captain_name) syncEBlotterSigner($conn, $captain_name);
-
-    $success = 'Signatory settings saved. All documents will now use these names.';
+    if ($captain_name) {
+        syncEBlotterSigner($conn, $captain_name);
+        // Verify the sync worked
+        $verify = $conn->query("SELECT signer_name FROM eb_signer_settings WHERE id=1 LIMIT 1");
+        $vrow   = $verify ? $verify->fetch_assoc() : null;
+        $synced = $vrow['signer_name'] ?? '(none)';
+        $success = 'Signatory settings saved. eBlotter signer synced to: ' . htmlspecialchars($synced);
+    } else {
+        $success = 'Signatory settings saved. (No captain name provided — eBlotter signer unchanged.)';
+    }
     $active_tab = 'signatories';
 }
 
@@ -46,7 +58,7 @@ $signatories = getSignatories($conn);
 <head>
 <meta charset="UTF-8"/>
 <meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Admin Settings — ProjectRBI</title>
+<title>Admin Settings — iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <link rel="stylesheet" href="assets/css/main.css?v=<?=filemtime(__DIR__.'/assets/css/main.css')?>"/>
@@ -258,17 +270,6 @@ input[type=password]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(5
     <a href="?tab=account" class="sidebar-item <?= $active_tab==='account'?'active':'' ?>">
       <span class="sidebar-item-icon"><i class="fas fa-user-shield"></i></span> Account & Password
     </a>
-    <a href="?tab=barangay" class="sidebar-item <?= $active_tab==='barangay'?'active':'' ?>">
-      <span class="sidebar-item-icon"><i class="fas fa-building"></i></span> Barangay Info
-    </a>
-    <div class="sidebar-divider"></div>
-    <div class="sidebar-label">System</div>
-    <a href="?tab=notifications" class="sidebar-item <?= $active_tab==='notifications'?'active':'' ?>">
-      <span class="sidebar-item-icon"><i class="fas fa-bell"></i></span> Notifications
-    </a>
-    <a href="?tab=audit" class="sidebar-item <?= $active_tab==='audit'?'active':'' ?>">
-      <span class="sidebar-item-icon"><i class="fas fa-clock-rotate-left"></i></span> Audit Log
-    </a>
   </nav>
 
   <!-- ── Panels ── -->
@@ -375,74 +376,6 @@ input[type=password]:focus { border-color: #3b82f6; box-shadow: 0 0 0 3px rgba(5
         </div>
       </form>
     </div><!-- /account -->
-
-    <!-- ════════════ BARANGAY INFO ════════════ -->
-    <div class="panel-section <?= $active_tab==='barangay'?'active':'' ?>" id="tab-barangay">
-      <div class="panel-header">
-        <h2 class="panel-title"><i class="fas fa-building" style="margin-right:8px;opacity:.7"></i>Barangay Information</h2>
-        <p class="panel-subtitle">Details printed on official documents and certificates.</p>
-      </div>
-
-      <div class="account-card">
-        <div class="account-card-title"><i class="fas fa-map-pin" style="margin-right:6px;opacity:.6"></i>Official Details</div>
-        <div class="field-group" style="margin-bottom:12px">
-          <div>
-            <label>Barangay Name</label>
-            <input type="text" placeholder="e.g. Barangay 409">
-          </div>
-          <div>
-            <label>District / City</label>
-            <input type="text" placeholder="e.g. Sampaloc, Manila">
-          </div>
-        </div>
-        <div class="field-row">
-          <label>Full Address</label>
-          <input type="text" placeholder="e.g. 123 Street, Sampaloc, Manila, 1008">
-        </div>
-        <div class="field-group">
-          <div>
-            <label>Contact Number</label>
-            <input type="text" placeholder="e.g. (02) 8123-4567">
-          </div>
-          <div>
-            <label>Email Address</label>
-            <input type="email" placeholder="e.g. brgy409@manila.gov.ph">
-          </div>
-        </div>
-      </div>
-
-      <div class="form-actions">
-        <button class="btn btn-primary"><i class="fas fa-save"></i> Save Barangay Info</button>
-      </div>
-    </div><!-- /barangay -->
-
-    <!-- ════════════ NOTIFICATIONS ════════════ -->
-    <div class="panel-section <?= $active_tab==='notifications'?'active':'' ?>" id="tab-notifications">
-      <div class="panel-header">
-        <h2 class="panel-title"><i class="fas fa-bell" style="margin-right:8px;opacity:.7"></i>Notifications</h2>
-        <p class="panel-subtitle">Configure system alerts and notification preferences.</p>
-      </div>
-      <div class="account-card">
-        <div style="font-size:13px;color:#64748b;text-align:center;padding:2rem 0">
-          <i class="fas fa-bell-slash" style="font-size:2rem;opacity:.3;display:block;margin-bottom:.75rem"></i>
-          Notification settings coming soon.
-        </div>
-      </div>
-    </div><!-- /notifications -->
-
-    <!-- ════════════ AUDIT LOG ════════════ -->
-    <div class="panel-section <?= $active_tab==='audit'?'active':'' ?>" id="tab-audit">
-      <div class="panel-header">
-        <h2 class="panel-title"><i class="fas fa-clock-rotate-left" style="margin-right:8px;opacity:.7"></i>Audit Log</h2>
-        <p class="panel-subtitle">A history of administrative changes made in this system.</p>
-      </div>
-      <div class="account-card">
-        <div style="font-size:13px;color:#64748b;text-align:center;padding:2rem 0">
-          <i class="fas fa-scroll" style="font-size:2rem;opacity:.3;display:block;margin-bottom:.75rem"></i>
-          Audit log viewer coming soon.
-        </div>
-      </div>
-    </div><!-- /audit -->
 
   </div><!-- /settings-panel -->
 </div><!-- /settings-wrap -->

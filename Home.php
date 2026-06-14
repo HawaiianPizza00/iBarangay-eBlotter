@@ -3,6 +3,25 @@ session_start();
 if(!isset($_SESSION['admin'])){header("Location: admin.php");exit();}
 include 'Residents_DB.php';
 include 'role_helper.php';
+// Superadmin detection (role_helper.php may not have this yet)
+if (!isset($is_superadmin)) {
+    $_sa_role = $_SESSION['role'] ?? '';
+    $is_superadmin = ($_sa_role === 'Super Admin');
+    // superadmin can access all non-kagawad features
+    if ($is_superadmin) {
+        $is_chairperson = false;
+        $is_secretary   = false;
+        $is_kagawad     = false;
+        $can_register   = true;
+        // Override badge for superadmin
+        $rbadge    = ['icon' => 'fa-shield-halved', 'label' => 'Super Admin'];
+        $user_role = 'superadmin';
+    }
+}
+// Override kagawad icon
+if (isset($rbadge) && ($rbadge['label'] === 'Kagawad' || ($is_kagawad ?? false))) {
+    $rbadge['icon'] = 'fa-user';
+}
 $admin   = $_SESSION['admin'];
 $hour    = (int)date('H');
 $greeting= $hour<12?'Good morning':($hour<18?'Good afternoon':'Good evening');
@@ -51,7 +70,7 @@ $pet_l=array_keys($tc);$pet_c=array_values($tc);
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Dashboard – ProjectRBI</title>
+<title>Dashboard – iBarangay</title>
 <link rel="manifest" href="manifest.json">
 <meta name="theme-color" content="#0f172a">
 <meta name="mobile-web-app-capable" content="yes">
@@ -214,7 +233,7 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
   </a>
   <div class="topbar-right">
     <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
-  <?php if($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);<?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);<?php elseif($is_kagawad): ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);<?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
+  <?php if($is_superadmin): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);<?php elseif($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);<?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);<?php elseif($is_kagawad): ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);<?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
   <i class="fas <?=$rbadge['icon']?>"></i> <?=$rbadge['label']?>
 </div>
 <div class="topbar-clock" id="clock"></div>
@@ -232,7 +251,7 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
     </div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
@@ -288,7 +307,9 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
     <a href="Home.php" class="sidebar-link active"><span class="sidebar-icon"><i class="fas fa-house"></i></span> Dashboard</a>
     <?php if(!$is_kagawad): ?>
     <?php if($can_register): ?><a href="Register.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-user-plus"></i></span> Register Resident</a><?php endif; ?>
-    <?php if($is_chairperson): ?><a href="manage_accounts.php" class="sidebar-link"><span class="sidebar-icon" style="background:rgba(245,158,11,.15);color:#f59e0b"><i class="fas fa-users-gear"></i></span> <span>Manage Accounts</span></a><?php endif; ?>
+    <?php if($is_superadmin): ?>
+    <a href="manage_accounts.php" class="sidebar-link" style="color:rgba(244,114,182,.85)"><span class="sidebar-icon" style="background:rgba(244,114,182,.15);color:#f472b6"><i class="fas fa-users-gear"></i></span> <span>Manage Accounts</span></a>
+    <?php endif; ?>
     <a href="Display_List.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-users"></i></span> Residents</a>
     <?php endif; ?>
   </div>
@@ -302,6 +323,13 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
     <a href="senior_citizen.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-person-cane"></i></span> Senior Citizens</a>
     <?php endif; ?>
   </div>
+
+  <?php if($is_superadmin): ?>
+  <div class="sidebar-section">
+    <div class="sidebar-label" style="color:rgba(244,114,182,.5)">Super Admin</div>
+    <a href="signatory_settings.php" class="sidebar-link" style="color:rgba(244,114,182,.85)"><span class="sidebar-icon" style="background:rgba(244,114,182,.15);color:#f472b6"><i class="fas fa-pen-nib"></i></span> <span>Signatory Settings</span></a>
+  </div>
+  <?php endif; ?>
 
   <div class="sidebar-footer">
     <!-- empty — logout is in Settings drawer -->
@@ -515,8 +543,7 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
 
 </main>
 <footer style="background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:center;padding:1.25rem 2rem;letter-spacing:.02em">
-  &copy; <?=date('Y')?> ProjectRBI – Barangay 409 Census Management System · Manila City · All rights reserved.
-</footer>
+  &copy; <?=date('Y')?> iBarangay – Barangay 409 Management System · Manila City
 
 <!-- SETTINGS OVERLAY -->
 <div id="settingsOverlay" style="display:none;position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:1100" onclick="closeSettings()"></div>
@@ -524,40 +551,29 @@ main{padding:1.5rem;max-width:1200px;margin:0 auto}
   <div style="padding:20px 20px 14px;border-bottom:1px solid rgba(255,255,255,.07);display:flex;align-items:center;justify-content:space-between">
     <div style="display:flex;align-items:center;gap:10px">
       <div style="width:32px;height:32px;background:linear-gradient(135deg,#3b82f6,#14b8a6);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-gear" style="color:#fff;font-size:13px"></i></div>
-      <div><div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff">Settings</div><div style="font-size:11px;color:rgba(255,255,255,.4)">ProjectRBI Barangay 409</div></div>
+      <div><div style="font-family:Syne,sans-serif;font-size:14px;font-weight:800;color:#fff" align="left">Settings</div><div style="font-size:11px;color:rgba(255,255,255,.4)">iBarangay - Barangay 409</div></div>
     </div>
     <button onclick="closeSettings()" style="width:28px;height:28px;background:rgba(255,255,255,.08);border:none;border-radius:7px;color:rgba(255,255,255,.6);cursor:pointer;font-size:12px;display:flex;align-items:center;justify-content:center"><i class="fas fa-times"></i></button>
   </div>
   <div style="flex:1;overflow-y:auto;padding:16px">
-    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Appearance</div>
-    <div style="display:flex;align-items:center;justify-content:space-between;background:rgba(255,255,255,.05);border-radius:10px;padding:12px 14px;margin-bottom:8px">
-      <div style="display:flex;align-items:center;gap:10px"><div style="width:30px;height:30px;background:rgba(255,255,255,.08);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-circle-half-stroke" style="color:#94a3b8;font-size:13px"></i></div><div><div style="font-size:13px;font-weight:600;color:#fff">Dark Mode</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Toggle dark/light theme</div></div></div>
-      <button id="darkToggle" onclick="toggleDarkMode()" style="width:42px;height:24px;border-radius:12px;background:#475569;border:none;cursor:pointer;position:relative;transition:background .25s;flex-shrink:0"><span id="darkThumb" style="position:absolute;top:3px;left:3px;width:18px;height:18px;border-radius:50%;transition:left .25s"></span></button>
-    </div>
-    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Data</div>
     <form id="settingsImportForm" action="Import_excel.php" method="POST" enctype="multipart/form-data">
       <?= csrf_field() ?>
       <div style="background:rgba(255,255,255,.05);border-radius:10px;padding:12px 14px;margin-bottom:8px">
-        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="width:30px;height:30px;background:rgba(59,130,246,.15);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-upload" style="color:#60a5fa;font-size:13px"></i></div><div><div style="font-size:13px;font-weight:600;color:#fff">Import CSV</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Upload resident data</div></div></div>
-        <input type="file" name="csv_file" accept=".csv" style="width:100%;font-size:12px;color:#94a3b8;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:6px 10px;margin-bottom:7px">
-        <button type="submit" style="width:100%;padding:8px;background:rgba(59,130,246,.2);border:1px solid rgba(59,130,246,.35);border-radius:7px;color:#60a5fa;font-family:Inter,sans-serif;font-size:12px;font-weight:600;cursor:pointer"><i class="fas fa-upload"></i> Import</button>
+        <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="width:30px;height:30px;background:rgba(59,130,246,.15);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-upload" style="color:#60a5fa;font-size:13px"></i></div><div><div style="font-size:13px;font-weight:600;color:#fff" align="left">Import CSV</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Upload resident data</div></div></div>
+        <input type="file" name="csv_file" accept=".csv" style="width:100%;font-size:12px;color:#94a3b8;background:rgba(255,255,255,.05);border:1px solid rgba(255,255,255,.08);border-radius:7px;padding:6px 10px;margin-bottom:7px;box-sizing:border-box">
+        <button type="submit" style="width:100%;padding:8px;background:rgba(59,130,246,.2);border:1px solid rgba(59,130,246,.35);border-radius:7px;color:#60a5fa;font-family:Inter,sans-serif;font-size:12px;font-weight:600;cursor:pointer;box-sizing:border-box"><i class="fas fa-upload"></i> Import</button>
       </div>
     </form>
-    <div style="background:rgba(255,255,255,.05);border-radius:10px;padding:12px 14px;margin-bottom:16px">
-      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="width:30px;height:30px;background:rgba(34,197,94,.15);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-download" style="color:#4ade80;font-size:13px"></i></div><div><div style="font-size:13px;font-weight:600;color:#fff">Export Data</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Download residents as Excel</div></div></div>
+    <div style="background:rgba(255,255,255,.05);border-radius:10px;padding:12px 14px;margin-bottom:8px">
+      <div style="display:flex;align-items:center;gap:10px;margin-bottom:8px"><div style="width:30px;height:30px;background:rgba(34,197,94,.15);border-radius:8px;display:flex;align-items:center;justify-content:center"><i class="fas fa-download" style="color:#4ade80;font-size:13px"></i></div><div><div style="font-size:13px;font-weight:600;color:#fff" align="left">Export Data</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Download residents as Excel</div></div></div>
       <a href="Export_excel.php" style="display:block;width:100%;padding:8px;background:rgba(34,197,94,.15);border:1px solid rgba(34,197,94,.3);border-radius:7px;color:#4ade80;font-family:Inter,sans-serif;font-size:12px;font-weight:600;cursor:pointer;text-align:center;text-decoration:none;box-sizing:border-box"><i class="fas fa-download"></i> Export</a>
     </div>
-    <div style="font-size:10px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:rgba(255,255,255,.3);margin-bottom:8px">Actions</div>
-    <button onclick="window.print()" style="width:100%;display:flex;align-items:center;gap:10px;background:rgba(255,255,255,.05);border:none;border-radius:10px;padding:12px 14px;margin-bottom:8px;cursor:pointer">
-      <div style="width:30px;height:30px;background:rgba(255,255,255,.08);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fas fa-print" style="color:#94a3b8;font-size:13px"></i></div>
-      <div style="text-align:left"><div style="font-size:13px;font-weight:600;color:#fff">Print Page</div><div style="font-size:11px;color:rgba(255,255,255,.4)">Print current view</div></div>
-    </button>
-  </div>
-  <div style="padding:14px 16px;border-top:1px solid rgba(255,255,255,.07)">
-    <a href="logout.php" style="display:flex;align-items:center;gap:10px;background:rgba(244,63,94,.1);border:1px solid rgba(244,63,94,.25);border-radius:10px;padding:12px 14px;text-decoration:none">
-      <div style="width:30px;height:30px;background:rgba(244,63,94,.15);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fas fa-right-from-bracket" style="color:#f43f5e;font-size:13px"></i></div>
-      <div><div style="font-size:13px;font-weight:700;color:#f43f5e">Logout</div><div style="font-size:11px;color:rgba(244,63,94,.6)">End your session</div></div>
-    </a>
+    <div style="border-top:1px solid rgba(255,255,255,.07);padding-top:12px;margin-top:8px">
+      <a href="logout.php" style="display:flex;align-items:center;gap:10px;background:rgba(244,63,94,.1);border:1px solid rgba(244,63,94,.25);border-radius:10px;padding:12px 14px;text-decoration:none;box-sizing:border-box">
+        <div style="width:30px;height:30px;background:rgba(244,63,94,.15);border-radius:8px;display:flex;align-items:center;justify-content:center;flex-shrink:0"><i class="fas fa-right-from-bracket" style="color:#f43f5e;font-size:13px"></i></div>
+        <div><div style="font-size:13px;font-weight:700;color:#f43f5e" align="left">Logout</div><div style="font-size:11px;color:rgba(244,63,94,.6)">End your session</div></div>
+      </a>
+    </div>
   </div>
 </div>
 
@@ -572,11 +588,7 @@ document.addEventListener('keydown',e=>{if(e.key==='Escape'){closeSidebar();clos
 // Settings
 function openSettings(){document.getElementById('settingsOverlay').style.display='block';document.getElementById('settingsDrawer').style.right='0';document.body.style.overflow='hidden';closeSidebar();}
 function closeSettings(){document.getElementById('settingsOverlay').style.display='none';document.getElementById('settingsDrawer').style.right='-360px';document.body.style.overflow='';}
-// Dark mode
-let darkMode=localStorage.getItem('rbi_dark')==='1';
-function applyDark(on){document.body.classList.toggle('dark-mode',on);const th=document.getElementById('darkThumb'),tg=document.getElementById('darkToggle');if(th)th.style.left=on?'21px':'3px';if(tg)tg.style.background=on?'#3b82f6':'#475569';}
-applyDark(darkMode);
-function toggleDarkMode(){darkMode=!darkMode;localStorage.setItem('rbi_dark',darkMode?'1':'0');applyDark(darkMode);}
+// 
 // Password eye toggle
 document.addEventListener('DOMContentLoaded',function(){
   document.querySelectorAll('input[type="password"]').forEach(function(inp){

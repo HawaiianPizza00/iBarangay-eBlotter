@@ -4,7 +4,8 @@ if (!isset($_SESSION['admin'])) { header("Location: admin.php"); exit(); }
 include 'Residents_DB.php';
 include 'role_helper.php';
 $is_guest    = $is_guest    ?? false;
-$is_captain  = $is_captain  ?? false;
+$is_chairperson  = $is_chairperson  ?? false;
+$is_superadmin = $is_superadmin ?? (($_SESSION['role'] ?? '') === 'Super Admin');
 $can_register = $can_register ?? false;
 if ($is_guest) { header("Location: Home.php?denied=equipment"); exit(); }
 
@@ -24,6 +25,7 @@ $conn->query("CREATE TABLE IF NOT EXISTS equipment (
     created_at       DATETIME DEFAULT CURRENT_TIMESTAMP
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4");
 
+$conn->query("ALTER TABLE equipment_borrowing ADD COLUMN IF NOT EXISTS quantity INT NOT NULL DEFAULT 1");
 $conn->query("CREATE TABLE IF NOT EXISTS equipment_borrowing (
     id               INT AUTO_INCREMENT PRIMARY KEY,
     borrow_code      VARCHAR(30)  NOT NULL UNIQUE,
@@ -73,6 +75,7 @@ if (isset($_POST['borrow_submit'])) {
     $borrow_date   = $_POST['borrow_date'];
     $return_date   = $_POST['return_date'];
     $purpose       = $conn->real_escape_string($_POST['purpose']);
+    $borrow_qty    = max(1, (int)($_POST['borrow_qty'] ?? 1));
     if ($purpose === 'Others') $purpose = $conn->real_escape_string($_POST['other_purpose'] ?? 'Others');
 
     // Check if senior citizen
@@ -103,14 +106,16 @@ if (isset($_POST['borrow_submit'])) {
             $eq = $conn->query("SELECT available, item_name FROM equipment WHERE id=$equipment_id")->fetch_assoc();
             if (!$eq || $eq['available'] < 1) {
                 $msg = 'No units available to borrow.'; $msg_type = 'error';
+            } elseif ($borrow_qty > $eq['available']) {
+                $msg = 'Only ' . $eq['available'] . ' unit(s) available. Cannot borrow ' . $borrow_qty . '.'; $msg_type = 'error';
             } else {
                 $code = 'BRW-' . date('ymd') . '-' . strtoupper(substr(md5(uniqid()), 0, 5));
                 $sc_id_val = $sc_id ?? 'NULL';
                 $conn->query("INSERT INTO equipment_borrowing
-                    (borrow_code,equipment_id,senior_citizen_id,borrower_name,borrower_contact,purpose,borrow_date,return_date,status,approved_by)
-                    VALUES ('$code',$equipment_id,$sc_id_val,'$borrower_name','$sc_contact','$purpose','$borrow_date','$return_date','Approved','$admin')");
-                $conn->query("UPDATE equipment SET available=available-1 WHERE id=$equipment_id");
-                $msg = "Borrow recorded. Code: <strong>$code</strong>"; $msg_type = 'success';
+                    (borrow_code,equipment_id,senior_citizen_id,borrower_name,borrower_contact,purpose,borrow_date,return_date,status,approved_by,quantity)
+                    VALUES ('$code',$equipment_id,$sc_id_val,'$borrower_name','$sc_contact','$purpose','$borrow_date','$return_date','Approved','$admin',$borrow_qty)");
+                $conn->query("UPDATE equipment SET available=available-$borrow_qty WHERE id=$equipment_id");
+                $msg = "Borrow recorded for $borrow_qty unit(s). Code: <strong>$code</strong>"; $msg_type = 'success';
             }
         }
     }
@@ -122,8 +127,9 @@ if (isset($_GET['return_id'])) {
     $tr  = $conn->query("SELECT * FROM equipment_borrowing WHERE id=$tid AND status IN ('Approved','Pending','Overdue')");
     if ($tr && $tr->num_rows === 1) {
         $trr = $tr->fetch_assoc();
+        $ret_qty = (int)($trr['quantity'] ?? 1);
         $conn->query("UPDATE equipment_borrowing SET status='Returned',actual_return=CURDATE() WHERE id=$tid");
-        $conn->query("UPDATE equipment SET available=available+1 WHERE id={$trr['equipment_id']}");
+        $conn->query("UPDATE equipment SET available=available+$ret_qty WHERE id={$trr['equipment_id']}");
         $msg = 'Item marked as Returned.'; $msg_type = 'success';
     } else {
         $msg = 'Transaction not found or already closed.'; $msg_type = 'error';
@@ -131,7 +137,7 @@ if (isset($_GET['return_id'])) {
 }
 
 // ── DELETE EQUIPMENT ──────────────────────────────────────────────────────────
-if (isset($_GET['delete_equipment']) && $is_captain) {
+if (isset($_GET['delete_equipment']) && $is_chairperson) {
     $eid = (int)$_GET['delete_equipment'];
     $conn->query("DELETE FROM equipment_borrowing WHERE equipment_id=$eid");
     $conn->query("DELETE FROM equipment WHERE id=$eid");
@@ -233,7 +239,8 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
 /* ── BORROW PANEL (inline) ── */
 .borrow-panel{display:none;background:var(--bg);border:1px solid var(--border);border-radius:10px;padding:1rem;margin-top:2px}
 .bp-label{font-size:11px;font-weight:700;color:var(--muted);margin-bottom:4px;display:block}
-.bp-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px}
+.bp-row{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:10px;min-width:0}
+.bp-row>div{min-width:0;overflow:hidden}
 .bp-group{margin-bottom:10px}
 
 /* ── TABS ── */
@@ -278,7 +285,8 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
   </a>
   <div class="topbar-right">
     <div style="display:inline-flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
-      <?php if($is_captain): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
+      <?php if($is_superadmin): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);
+      <?php elseif($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
       <?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);
       <?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
       <i class="fas <?= $rbadge['icon'] ?>"></i> <?= $rbadge['label'] ?>
@@ -290,13 +298,13 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
 
 <!-- ══ SIDEBAR ═════════════════════════════════════════════════════════════════ -->
 <div class="sidebar-overlay" id="sidebarOverlay" onclick="closeSidebar()"></div>
-<aside class="sidebar" id="sidebar">
+<aside class="sidebar" id="sidebar" style="overflow-y:auto !important;overflow-x:hidden">
   <div class="sidebar-head">
     <div class="sidebar-head-brand">
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub"><?= $_brgy ?> · Manila</div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub"><?= $_brgy ?> · Manila</div></div>
     </div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
@@ -305,7 +313,7 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
     <a href="Home.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-house"></i></span> Dashboard</a>
     <?php if(!$is_guest): ?>
     <?php if($can_register): ?><a href="Register.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-user-plus"></i></span> Register Resident</a><?php endif; ?>
-    <?php if($is_captain): ?><a href="manage_accounts.php" class="sidebar-link"><span class="sidebar-icon" style="background:rgba(245,158,11,.15);color:#f59e0b"><i class="fas fa-users-gear"></i></span> Manage Accounts</a><?php endif; ?>
+    <?php if($is_superadmin): ?><a href="manage_accounts.php" class="sidebar-link"><span class="sidebar-icon" style="background:rgba(244,114,182,.15);color:#f472b6"><i class="fas fa-users-gear"></i></span> Manage Accounts</a><?php endif; ?>
     <a href="Display_List.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-users"></i></span> Residents</a>
     <?php endif; ?>
   </div>
@@ -318,9 +326,6 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
     <a href="equipment.php" class="sidebar-link active"><span class="sidebar-icon" style="background:rgba(245,158,11,.15);color:#f59e0b"><i class="fas fa-box-archive"></i></span> Equipment</a>
     <a href="senior_citizen.php" class="sidebar-link"><span class="sidebar-icon"><i class="fas fa-person-cane"></i></span> Senior Citizens</a>
     <?php endif; ?>
-  </div>
-  <div class="sidebar-footer">
-    <a href="logout.php" class="sidebar-logout"><span class="sidebar-logout-icon"><i class="fas fa-right-from-bracket"></i></span> Logout</a>
   </div>
 </aside>
 
@@ -447,7 +452,7 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
           <?php else: ?>
           <span class="btn btn-sm btn-outline" style="cursor:default;pointer-events:none"><i class="fas fa-ban"></i> <?= $cond === 'Retired' ? 'Retired' : 'Unavailable' ?></span>
           <?php endif; ?>
-          <?php if ($is_captain): ?>
+          <?php if ($is_chairperson): ?>
           <a href="?delete_equipment=<?= $row['id'] ?>" class="btn btn-danger btn-sm" onclick="return confirm('Delete this equipment and all its borrow records?')"><i class="fas fa-trash"></i></a>
           <?php endif; ?>
         </div>
@@ -459,7 +464,7 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
             <div class="bp-group">
               <label class="bp-label">Borrower Name</label>
               <input type="text" name="borrower_name" list="all_borrowers_<?= $row['id'] ?>"
-                     class="form-control" placeholder="Search resident or senior…" autocomplete="off" required>
+                     class="form-control" placeholder="Type name or search resident…" autocomplete="off" required>
               <datalist id="all_borrowers_<?= $row['id'] ?>">
                 <?php foreach ($seniors_list as $sn): ?><option value="<?= htmlspecialchars($sn) ?>"><?php endforeach; ?>
                 <?php foreach ($residents_list as $rn): ?><option value="<?= htmlspecialchars($rn) ?>"><?php endforeach; ?>
@@ -482,12 +487,18 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
             </div>
             <div class="bp-row">
               <div>
+                <label class="bp-label">Quantity <span style="color:#64748b;font-size:.78rem;">(max: <?= $row['available'] ?>)</span></label>
+                <input type="number" name="borrow_qty" class="form-control" min="1" max="<?= $row['available'] ?>" value="1" required style="width:100%;box-sizing:border-box;">
+              </div>
+            </div>
+            <div class="bp-row">
+              <div>
                 <label class="bp-label">Borrow Date</label>
-                <input type="date" name="borrow_date" class="form-control" value="<?= date('Y-m-d') ?>" required>
+                <input type="date" name="borrow_date" class="form-control" value="<?= date('Y-m-d') ?>" required style="width:100%;box-sizing:border-box;">
               </div>
               <div>
                 <label class="bp-label">Return By</label>
-                <input type="date" name="return_date" class="form-control" required>
+                <input type="date" name="return_date" class="form-control" required style="width:100%;box-sizing:border-box;">
               </div>
             </div>
             <div style="display:flex;gap:8px">
@@ -574,7 +585,7 @@ main{padding:1.75rem 2rem;max-width:1300px;margin:0 auto}
 </main>
 
 <footer style="background:var(--navy);color:rgba(255,255,255,.3);font-size:11px;text-align:center;padding:1.25rem 2rem;letter-spacing:.02em">
-  &copy; <?= date('Y') ?> ProjectRBI – <?= $_brgy ?> Census Management System · Manila City
+  &copy; <?= date('Y') ?> iBarangay – <?= $_brgy ?> Census Management System · Manila City
 </footer>
 
 <script>

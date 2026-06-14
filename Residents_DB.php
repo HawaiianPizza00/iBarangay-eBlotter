@@ -22,7 +22,7 @@ if (!$conn) {
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Database Error – ProjectRBI</title>
+<title>Database Error – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet"/>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <style>
@@ -51,7 +51,7 @@ body{font-family:'Inter',sans-serif;background:#f1f5f9;min-height:100vh;display:
   <div class="card-top">
     <div class="err-icon"><i class="fas fa-database" style="color:#f43f5e;font-size:24px"></i></div>
     <div class="card-title">Database Connection Error</div>
-    <div class="card-sub">ProjectRBI · Barangay 409</div>
+    <div class="card-sub">iBarangay · Barangay 409</div>
   </div>
   <div class="card-body">
     <div class="err-detail">

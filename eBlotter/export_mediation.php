@@ -51,10 +51,22 @@ if($case && ($case['status']==='Pending' || empty($case['notice_done']))){
     exit();
 }
 
-$cFull=$case?trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']):'';
-$rFull=$case?trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']):'';
+// Multiple parties support
+$_p    = ($case_id && function_exists('getCaseParties')) ? getCaseParties($conn, $case_id) : ['complainant'=>[],'respondent'=>[]];
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : ($case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '');
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : ($case ? trim($case['respondent_first'].' '.$case['respondent_middle'].' '.$case['respondent_last']) : '');
 $today=date('F d, Y');
 
+
+// Load secretary name dynamically from barangay_officials
+$_secStmt = $conn->prepare("SELECT full_name FROM barangay_officials WHERE role_key='secretary' LIMIT 1");
+$_secStmt->execute();
+$_secRow = $_secStmt->get_result()->fetch_assoc();
+$secretaryName = (!empty($_secRow['full_name'])) ? strtoupper(trim($_secRow['full_name'])) : 'BARANGAY SECRETARY';
 require_once __DIR__ . '/barcode.php';
 
 // ── PDF Class
@@ -92,7 +104,7 @@ class MedMinutesPDF extends FPDF {
         $this->SetX(20); $this->Cell(170,6,'MEDIATION MINUTES',0,1,'C'); $this->Ln(2);
     }
     function Footer(){
-        $this->SetY(-10);
+        $this->SetY(-8);
         $this->SetFont('Times','I',7);
         $this->SetTextColor(130,130,130);
         $this->Cell(0,4,'Exported by: '.$this->exportedBy.' | '.$this->exportedAt.'',0,0,'C');
@@ -106,14 +118,15 @@ class MedMinutesPDF extends FPDF {
         $this->SetFont('Times', 'B', 12);
         $this->SetTextColor(150, 150, 150);
 
-        $label = 'DIGITAL COPY - NOT VALID IF UNSIGNED';
+        $label = 'DIGITAL COPY - NOT VALID IF NOT SIGNED';
 
         $k      = $this->k;
         $fontPt = 18;
 
+
         $textWidth = $this->GetStringWidth($label);
 
-        $targetHeight = ($pageH - 10);
+        $targetHeight = ($pageH - 80);
 
         $charCount = strlen($label) - 20;
 
@@ -129,7 +142,7 @@ class MedMinutesPDF extends FPDF {
         ) * $k;
 
 
-        $startY = 5 * $k;
+        $startY = 34 * $k;
 
         $this->_out('q');
 
@@ -246,7 +259,7 @@ $sigY3=$sigY2+13;
 $pdf->Line($col1x,$sigY3,$col1x+$colW,$sigY3); $pdf->Line($col2x,$sigY3,$col2x+$colW,$sigY3);
 $pdf->SetFont('Times','BU',9);
 $pdf->SetXY($col1x,$sigY3+1); $pdf->Cell($colW,5,strtoupper(getSignerName($conn)),0,0,'C');
-$pdf->SetX($col2x);            $pdf->Cell($colW,5,'MA. VERONICA M. PAJARES',0,1,'C');
+$pdf->SetX($col2x);            $pdf->Cell($colW,5,$secretaryName,0,1,'C');
 $pdf->SetFont('Times','',8);
 $pdf->SetXY($col1x,$sigY3+6); $pdf->Cell($colW,4,'Lupon Chairman/Punong Barangay',0,0,'C');
 $pdf->SetX($col2x);            $pdf->Cell($colW,4,'Lupon Secretary/Barangay Secretary',0,1,'C');

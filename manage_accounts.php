@@ -1,14 +1,13 @@
 ﻿<?php
 session_start();
 if(!isset($_SESSION['admin'])){header("Location: admin.php");exit();}
+
+// Super Admin ONLY — no other role can access this page
+$_sa_role = $_SESSION['role'] ?? '';
+if ($_sa_role !== 'Super Admin') { header("Location: Home.php?denied=accounts"); exit(); }
+
 include 'Admin_DB.php';
 include 'role_helper.php';
-if (!isset($is_captain)) {
-    $role_val = strtolower($_SESSION['role'] ?? $_SESSION['user_role'] ?? $_SESSION['admin_role'] ?? '');
-    $is_captain = in_array($role_val, ['captain','chairperson']);
-}
-if (!$is_captain && isset($is_chairperson)) { $is_captain = $is_chairperson; }
-if(!$is_captain){header("Location: Home.php?denied=accounts");exit();}
 
 // Auto-add columns if missing
 $conn->query("ALTER TABLE admins ADD COLUMN IF NOT EXISTS role ENUM('captain','secretary','guest') NOT NULL DEFAULT 'secretary'");
@@ -177,7 +176,7 @@ $role_info=[
 <html lang="en">
 <head>
 <meta charset="UTF-8"/><meta name="viewport" content="width=device-width,initial-scale=1"/>
-<title>Manage Accounts – ProjectRBI</title>
+<title>Manage Accounts – iBarangay</title>
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Syne:wght@700;800&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css"/>
 <link rel="stylesheet" href="assets/css/main.css?v=<?=filemtime(__DIR__.'/assets/css/main.css')?>"/>
@@ -488,7 +487,7 @@ footer{background:#0f172a;color:rgba(255,255,255,.3);font-size:11px;text-align:c
     </div>
   </div>
 </main>
-<footer>&copy; <?=date('Y')?> ProjectRBI – Barangay 409</footer>
+<footer>&copy; <?=date('Y')?> iBarangay – Barangay 409</footer>
 <script>
 function switchTab(t,btn){
   document.querySelectorAll('.tab-pane').forEach(p=>p.classList.remove('active'));

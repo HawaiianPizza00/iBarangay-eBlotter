@@ -8,7 +8,8 @@ $noticeExported = isset($_GET['exported']) && $_GET['exported'] === '1';
 // auth.php; fallback for safety
 if (!function_exists("verifyCurrentUserOrChairPassword")) {
     function verifyCurrentUserOrChairPassword(mysqli $conn, string $attempt): bool {
-        if (isChairperson()) {
+        // Chairperson and Super Admin verify their OWN password
+        if (isChairperson() || isSuperAdmin()) {
             $uid = currentUser()['id'];
             $s = $conn->prepare("SELECT password FROM admins WHERE id=? LIMIT 1");
             if (!$s) return false;
@@ -16,6 +17,7 @@ if (!function_exists("verifyCurrentUserOrChairPassword")) {
             $row = $s->get_result()->fetch_assoc();
             return $row && password_verify($attempt, $row['password']);
         }
+        // Secretary must use Chairperson's password
         return verifyChairpersonPassword($conn, $attempt);
     }
 }
@@ -39,6 +41,22 @@ if ($case_id) {
 $allCases = $conn->query("SELECT case_id, complainant_first, complainant_last FROM blotter_cases ORDER BY created_at DESC");
 $cFull = $case ? trim($case['complainant_first'].' '.$case['complainant_middle'].' '.$case['complainant_last']) : '';
 $signerName = getSignerName($conn);
+// Load multiple parties — fall back to blotter_cases columns for old records
+$_p    = getCaseParties($conn, $case_id);
+$cFull = !empty($_p['complainant'])
+    ? implode(', ', array_map('buildPartyName', $_p['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull = !empty($_p['respondent'])
+    ? implode(', ', array_map('buildPartyName', $_p['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
+// Load all parties (multiple complainants/respondents)
+$_parties  = getCaseParties($conn, $case_id);
+$cFull     = !empty($_parties['complainant'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['complainant']))
+    : trim(($case['complainant_first']??'').' '.($case['complainant_middle']??'').' '.($case['complainant_last']??''));
+$rFull     = !empty($_parties['respondent'])
+    ? implode(', ', array_map(fn($p) => trim($p['first_name'].' '.($p['middle_name']?$p['middle_name'].' ':'').$p['last_name']), $_parties['respondent']))
+    : trim(($case['respondent_first']??'').' '.($case['respondent_middle']??'').' '.($case['respondent_last']??''));
 $active_page = 'notice';
 
 // load previously saved notice data
@@ -98,18 +116,25 @@ function sv_n($saved, $key, $fallback='') {
     /* To: field — underline only, no box */
     .to-block{margin:0.3cm 0 0.15cm;font-size:10pt;}
     .to-row{display:flex;align-items:baseline;gap:0.2cm;}
+    .to-name-wrap{display:inline-flex;flex-direction:column;align-items:center;}
     .to-line{
       border:none !important;border-bottom:1px solid #000 !important;
       border-radius:0 !important;background:transparent !important;
       box-shadow:none !important;font-family:'Times New Roman',Times,serif;
-      font-size:10pt;outline:none;padding:0 0.3cm;
-      width:auto;min-width:3cm;max-width:9cm;text-align:center;
+      font-size:10pt;outline:none;padding:0 0.5cm;
+      min-width:3cm;white-space:nowrap;text-align:center;display:inline-block;
+      cursor:text;
     }
-    .to-name-wrap{display:inline-flex;flex-direction:column;align-items:center;}
     .to-sub{font-size:8.5pt;margin-top:0.05cm;display:block;text-align:center;}
 
-    .notice-body{font-size:10pt;line-height:1.8;margin:0.25cm 0;text-align:justify;}
-    .il{border:none;border-bottom:1px solid #000;font-family:inherit;font-size:10pt;outline:none;padding:0 0.1cm;text-align:center;}
+    .notice-body{font-size:10pt;line-height:2.6;margin:0.25cm 0;}
+    .il{
+      border:none;border-bottom:1px solid #000;
+      font-family:'Times New Roman',Times,serif;font-size:10pt;
+      outline:none;padding:0 0.1cm;text-align:center;
+      vertical-align:middle;display:inline-block;
+      background:transparent;box-sizing:border-box;
+    }
 
     .sig-right{text-align:center;margin-left:auto;width:6.5cm;margin-top:0.25cm;}
     .sig-right .sig-line{border-top:1px solid #000;margin-bottom:0.05cm;}
@@ -274,7 +299,7 @@ include '_eb_hero.php';
     <div class="notice-copy">
       <div class="notice-head">
         <p>Republic of the Philippines</p>
-        <p>Province of Tondo</p>
+        <p>Province of Sampaloc</p>
         <p>City of Manila</p>
         <p><?= defined('BRGY_FULLNAME') ? htmlspecialchars(BRGY_FULLNAME) : 'Barangay 409 Zone 42' ?></p>
         <div class="office-t">Office of the Lupong Tagapamayapa</div>
@@ -284,8 +309,13 @@ include '_eb_hero.php';
 
       <div class="to-block">
         <div class="to-row">
-          To:&nbsp;<div class="to-name-wrap">
-            <input type="text" class="to-line" id="toField<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'to_name',$cFull) ?>" value="<?= sv_n($savedNotice,'to_name',$cFull) ?>">
+          <span style="white-space:nowrap;">To:</span>&nbsp;
+          <div class="to-name-wrap">
+            <div class="to-line" contenteditable="<?= $copy===1?'true':'false' ?>" id="toField<?=$copy?>"
+              data-saved="<?= sv_n($savedNotice,'to_name',$cFull) ?>"
+              oninput="syncToName()"
+              style="<?= $copy===2?'pointer-events:none;user-select:none;':'' ?>"
+            ><?= sv_n($savedNotice,'to_name',$cFull) ?></div>
             <span class="to-sub">Complainant/s</span>
           </div>
         </div>
@@ -293,10 +323,13 @@ include '_eb_hero.php';
 
       <div class="notice-body">
         &nbsp;&nbsp;&nbsp;&nbsp;You are hereby required to appear before me on the
-        <input class="il" id="dayIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_day') ?>" placeholder="________" style="min-width:1.8cm;" value="<?= sv_n($savedNotice,'hear_day') ?>"> day of
-        <input class="il" id="moIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_mo') ?>" placeholder="____________" style="min-width:3.5cm;" value="<?= sv_n($savedNotice,'hear_mo') ?>">,
-        <strong>20</strong><input class="il" id="yrIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_yr') ?>" placeholder="__" style="min-width:0.9cm;" value="<?= sv_n($savedNotice,'hear_yr') ?>">
-        at <input class="il" id="timeIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_time') ?>" placeholder="______" style="min-width:1.5cm;" value="<?= sv_n($savedNotice,'hear_time') ?>"> am/pm for the hearing of your complaint.
+        <input class="il" id="dayIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_day') ?>" placeholder="______" style="width:1.8cm;" value="<?= sv_n($savedNotice,'hear_day') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>
+        day of
+        <input class="il" id="moIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_mo') ?>" placeholder="____________" style="width:3.5cm;" value="<?= sv_n($savedNotice,'hear_mo') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>,
+        <strong>20</strong><input class="il" id="yrIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_yr') ?>" placeholder="__" style="width:0.9cm;" value="<?= sv_n($savedNotice,'hear_yr') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>
+        at
+        <input class="il" id="timeIn<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'hear_time') ?>" placeholder="______" style="width:1.5cm;" value="<?= sv_n($savedNotice,'hear_time') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>
+        am/pm for the hearing of your complaint.
       </div>
 
       <div class="sig-right">
@@ -305,10 +338,12 @@ include '_eb_hero.php';
         <div class="sig-role">Barangay Chairman</div>
       </div>
 
-      <div class="notif-line">
-        Notified this <input class="il" id="notifDay<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_day') ?>" placeholder="________" style="min-width:1.8cm;" value="<?= sv_n($savedNotice,'notif_day') ?>"> day of
-        <input class="il" id="notifMo<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_mo') ?>" placeholder="____________" style="min-width:3.5cm;" value="<?= sv_n($savedNotice,'notif_mo') ?>">,
-        20<input class="il" id="notifYr<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_yr') ?>" placeholder="__" style="min-width:0.9cm;" value="<?= sv_n($savedNotice,'notif_yr') ?>">.
+      <div class="notif-line" style="font-size:10pt;margin-top:0.4cm;line-height:2.6;">
+        Notified this
+        <input class="il" id="notifDay<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_day') ?>" placeholder="______" style="width:1.8cm;" value="<?= sv_n($savedNotice,'notif_day') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>
+        day of
+        <input class="il" id="notifMo<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_mo') ?>" placeholder="____________" style="width:3.5cm;" value="<?= sv_n($savedNotice,'notif_mo') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>,
+        20<input class="il" id="notifYr<?=$copy?>" autocomplete="off" data-saved="<?= sv_n($savedNotice,'notif_yr') ?>" placeholder="__" style="width:0.9cm;" value="<?= sv_n($savedNotice,'notif_yr') ?>" <?= $copy===2?'readonly tabindex="-1"':'' ?>>.
       </div>
     </div>
     <?php if($copy===1): ?><hr class="copy-sep"><?php endif; ?>
@@ -327,7 +362,13 @@ var _antiAutofillIds = [
   'notifDay1','notifDay2','notifMo1','notifMo2','notifYr1','notifYr2'
 ];
 function _restoreFields() {
-  _antiAutofillIds.forEach(function(id) {
+  ['toField1','toField2'].forEach(function(id) {
+    var el = document.getElementById(id);
+    if (!el) return;
+    el.textContent = el.getAttribute('data-saved') || '';
+  });
+  ['dayIn1','dayIn2','moIn1','moIn2','yrIn1','yrIn2','timeIn1','timeIn2',
+   'notifDay1','notifDay2','notifMo1','notifMo2','notifYr1','notifYr2'].forEach(function(id) {
     var el = document.getElementById(id);
     if (!el) return;
     el.value = el.getAttribute('data-saved') || '';
@@ -367,14 +408,18 @@ function saveDraft() {
   });
 }
 
-const pairs=[['toField','toField'],['dayIn','dayIn'],['moIn','moIn'],['yrIn','yrIn'],['timeIn','timeIn'],['notifDay','notifDay'],['notifMo','notifMo'],['notifYr','notifYr']];
+function syncToName(){
+  const e1=document.getElementById('toField1'), e2=document.getElementById('toField2');
+  if(e1&&e2) e2.textContent=e1.textContent;
+}
+const pairs=[['dayIn','dayIn'],['moIn','moIn'],['yrIn','yrIn'],['timeIn','timeIn'],['notifDay','notifDay'],['notifMo','notifMo'],['notifYr','notifYr']];
 pairs.forEach(([p])=>{
   const e1=document.getElementById(p+'1'), e2=document.getElementById(p+'2');
   if(e1&&e2) e1.addEventListener('input',()=>e2.value=e1.value);
 });
 function populateExportFields(){
   const g=id=>document.getElementById(id+'1')?.value||'';
-  document.getElementById('toName').value = g('toField')||'<?= addslashes($cFull) ?>';
+  document.getElementById('toName').value = document.getElementById('toField1')?.textContent.trim()||'<?= addslashes($cFull) ?>';
   document.getElementById('hDay').value   = g('dayIn')    ||'______';
   document.getElementById('hMo').value    = g('moIn')     ||'____________';
   document.getElementById('hYr').value    = g('yrIn')     ||'__';

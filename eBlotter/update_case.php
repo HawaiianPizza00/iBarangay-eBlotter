@@ -1,17 +1,18 @@
 ﻿<?php
 require_once __DIR__.'/auth.php';
-requireRole(['chairperson','secretary']);
+requireRole(['chairperson','secretary','superadmin']);
 
 function fmt_name($l,$f,$m){ return trim("$l, $f $m"); }
-function status_chip($s){ return match($s){'Ongoing'=>'chip-ongoing','Resolved'=>'chip-resolved',default=>'chip-pending'}; }
+function status_chip($s){ return match($s){'Ongoing'=>'chip-ongoing','Resolved'=>'chip-resolved','Closed'=>'chip-resolved','Open'=>'chip-pending',default=>'chip-pending'}; }
 
-$rIcons  = ['chairperson'=>'fas fa-crown','secretary'=>'fas fa-user-tie','kagawad'=>'fas fa-user'];
-$rColors = ['chairperson'=>'#fbbf24','secretary'=>'#34d399','kagawad'=>'#60a5fa'];
+$rIcons  = ['chairperson'=>'fas fa-crown','secretary'=>'fas fa-user-tie','kagawad'=>'fas fa-user','superadmin'=>'fas fa-shield-halved'];
+$rColors = ['chairperson'=>'#fbbf24','secretary'=>'#34d399','kagawad'=>'#60a5fa','superadmin'=>'#f472b6'];
 
 // auth.php; fallback for safety
 if (!function_exists('verifyCurrentUserOrChairPassword')) {
     function verifyCurrentUserOrChairPassword(mysqli $conn, string $attempt): bool {
-        if (isChairperson()) {
+        // Chairperson and Superadmin verify their OWN password
+        if (isChairperson() || isSuperAdmin()) {
             $uid = currentUser()['id'];
             $s = $conn->prepare("SELECT password FROM admins WHERE id=? LIMIT 1");
             if (!$s) return false;
@@ -19,6 +20,7 @@ if (!function_exists('verifyCurrentUserOrChairPassword')) {
             $row = $s->get_result()->fetch_assoc();
             return $row && password_verify($attempt, $row['password']);
         }
+        // Secretary must use Chairperson's password
         return verifyChairpersonPassword($conn, $attempt);
     }
 }
@@ -108,6 +110,7 @@ include '_eb_hero.php';
     </table>
   </div>
 </main>
+
 <?php include '_eb_footer.php'; ?>
 </body>
 </html>
@@ -115,7 +118,7 @@ include '_eb_hero.php';
     exit();
 }
 
-// PASSWORD GATE 
+// PASSWORD GATE — shown to ALL roles (SuperAdmin uses own password too)
 if ($_SERVER['REQUEST_METHOD'] === 'GET' && !empty($case_id)) {
     $u = currentUser();
     $active_page = 'update';
@@ -173,7 +176,7 @@ include '_eb_hero.php';
         Enter your password to access the Update Record module.
       <?php endif; ?>
     </p>
-    <form method="post" action="update_case.php">
+    <form method="post" action="update_case.php" id="caseForm">
       <input type="hidden" name="case_id" value="<?= htmlspecialchars($case_id) ?>">
       <input type="hidden" name="action" value="gate">
       <div class="gate-field">
@@ -191,6 +194,7 @@ include '_eb_hero.php';
     </a>
   </div>
 </div>
+
 <?php include '_eb_footer.php'; ?>
 </body>
 </html>
@@ -206,6 +210,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     if (empty($case_id)) { header('Location: update_case.php'); exit(); }
 
+    // All roles verify password — SuperAdmin uses own, Chairperson uses own, Secretary uses Chairperson's
     $gateOk = verifyCurrentUserOrChairPassword($conn, $gatePw);
 
     if (!$gateOk) {
@@ -253,7 +258,7 @@ include '_eb_hero.php';
     <div class="gate-icon"><i class="fas fa-lock"></i></div>
     <h2>Authorization Required</h2>
     <div class="gate-err"><i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($gateError) ?></div>
-    <form method="post" action="update_case.php">
+    <form method="post" action="update_case.php" id="caseForm">
       <input type="hidden" name="case_id" value="<?= htmlspecialchars($case_id) ?>">
       <input type="hidden" name="action" value="gate">
       <div class="gate-field">
@@ -267,6 +272,7 @@ include '_eb_hero.php';
     <a href="view_cases.php" class="gate-back"><i class="fas fa-arrow-left"></i> Back to Records</a>
   </div>
 </div>
+
 <?php include '_eb_footer.php'; ?>
 </body>
 </html>
@@ -282,66 +288,78 @@ include '_eb_hero.php';
     if (!$case) { header('Location: update_case.php'); exit(); }
 
     if ($action === 'save') {
-        // Original fields
-        $status = $_POST['status']              ?? 'Pending';
-        $disp   = trim($_POST['disposition']    ?? '');
-        $brief  = trim($_POST['brief_case']     ?? '');
-        $when   = $_POST['when_incident']       ?? null;
-        $where  = trim($_POST['where_incident'] ?? '');
+        // Only editable fields now: status, hearing_date, mediation outcome/reason
+        $status = $_POST['status'] ?? $case['status'];
 
-        // Existing new fields
-        $hearingDate = trim($_POST['hearing_date'] ?? '') ?: null;
+        // Hearing date — only if notice_done
+        $hearingDate = null;
+        if (!empty($case['notice_done'])) {
+            $hearingDate = trim($_POST['hearing_date'] ?? '') ?: null;
+            // Validate: hearing date must not be before incident date
+            if ($hearingDate && !empty($case['when_incident'])) {
+                if ($hearingDate < $case['when_incident']) {
+                    $errors[] = "Hearing date cannot be earlier than the incident date (" . date('M d, Y', strtotime($case['when_incident'])) . ").";
+                    $hearingDate = $case['hearing_date']; // revert
+                }
+            }
+        } else {
+            $hearingDate = $case['hearing_date']; // keep existing
+        }
 
-        // Mediation outcome fields
-        $mediationOutcome = trim($_POST['mediation_outcome'] ?? '') ?: null;
-        $mediationReason  = trim($_POST['mediation_reason']  ?? '') ?: null;
+        // Mediation outcome fields — always save for Records; only if mediation_done for Complaints
+        $mediationOutcome = $case['mediation_outcome'];
+        $mediationReason  = $case['mediation_reason'];
+        $isRecordSave = ($case['disposition'] ?? '') === 'Record';
+        if ($isRecordSave) {
+            // Records: always save notes/remarks, no outcome
+            $mediationReason  = trim($_POST['mediation_reason'] ?? '') ?: null;
+            $mediationOutcome = null;
+        } elseif (!empty($case['mediation_done'])) {
+            $mediationOutcome = trim($_POST['mediation_outcome'] ?? '') ?: null;
+            $mediationReason  = trim($_POST['mediation_reason']  ?? '') ?: null;
+        }
 
-        // Auto-resolve: if mediation is dOne and outcome is settled or referred to court - resolved
-        $stmtMedCheck = $conn->prepare("SELECT mediation_done FROM blotter_cases WHERE case_id=? LIMIT 1");
-        $stmtMedCheck->bind_param('s', $case_id);
-        $stmtMedCheck->execute();
-        $medCheckRow = $stmtMedCheck->get_result()->fetch_assoc();
-        if (!empty($medCheckRow['mediation_done']) && in_array($mediationOutcome, ['Settled', 'Referred to Court'])) {
+        // Auto-resolve: if mediation is done and outcome is settled or referred to Municipal Court
+        if (!empty($case['mediation_done']) && in_array($mediationOutcome, ['Settled', 'Referred to Municipal Court'])) {
             $status = 'Resolved';
         }
 
-        $uname  = currentUser()['full_name'];
-        $now_dt = date('Y-m-d H:i:s');
+        if (empty($errors)) {
+            $uname  = currentUser()['full_name'];
+            $now_dt = date('Y-m-d H:i:s');
 
-        $stmt2 = $conn->prepare(
-            "UPDATE blotter_cases
-             SET status=?, disposition=?, brief_case=?, when_incident=?, where_incident=?,
-                 hearing_date=?,
-                 mediation_outcome=?, mediation_reason=?,
-                 last_updated_by=?, last_updated_at=?
-             WHERE case_id=?"
-        );
-        $stmt2->bind_param(
-            'sssssssssss',
-            $status, $disp, $brief, $when, $where,
-            $hearingDate,
-            $mediationOutcome, $mediationReason,
-            $uname, $now_dt,
-            $case_id
-        );
+            $stmt2 = $conn->prepare(
+                "UPDATE blotter_cases
+                 SET status=?, hearing_date=?,
+                     mediation_outcome=?, mediation_reason=?,
+                     last_updated_by=?, last_updated_at=?
+                 WHERE case_id=?"
+            );
+            $stmt2->bind_param(
+                'sssssss',
+                $status, $hearingDate,
+                $mediationOutcome, $mediationReason,
+                $uname, $now_dt,
+                $case_id
+            );
 
-        if ($stmt2->execute()) {
-            $success = "Record updated successfully.";
-            auditLog($conn, 'UPDATE_CASE', $case_id,
-                     'Status: '.$status.', Type: '.$disp);
-            // Fresh statement to re-fetch updated case data
-            $stmtRefetch = $conn->prepare("SELECT * FROM blotter_cases WHERE case_id=?");
-            $stmtRefetch->bind_param('s', $case_id); $stmtRefetch->execute();
-            $case = $stmtRefetch->get_result()->fetch_assoc();
-        } else {
-            $errors[] = "Error updating: " . $conn->error;
+            if ($stmt2->execute()) {
+                $success = "Record updated successfully.";
+                auditLog($conn, 'UPDATE_CASE', $case_id, 'Status: '.$status);
+                $stmtRefetch = $conn->prepare("SELECT * FROM blotter_cases WHERE case_id=?");
+                $stmtRefetch->bind_param('s', $case_id); $stmtRefetch->execute();
+                $case = $stmtRefetch->get_result()->fetch_assoc();
+            } else {
+                $errors[] = "Error updating: " . $conn->error;
+            }
         }
     }
 }
 
 // RENDER EDIT FORM 
-$cFull = fmt_name($case['complainant_last'],$case['complainant_first'],$case['complainant_middle']);
-$rFull = fmt_name($case['respondent_last'], $case['respondent_first'], $case['respondent_middle']);
+$cFull    = fmt_name($case['complainant_last'],$case['complainant_first'],$case['complainant_middle']);
+$rFull    = fmt_name($case['respondent_last'], $case['respondent_first'], $case['respondent_middle']);
+$isRecord = ($case['disposition'] ?? '') === 'Record';
 
 // step
 $summonsDone   = !empty($case['summons_done']);
@@ -360,10 +378,10 @@ elseif (!$mediationDone)
     $hint = '→ <strong>Active step:</strong> Conduct Mediation and record the minutes.';
 elseif ($case['mediation_outcome'] === 'Settled')
     $hint = '✔ All steps completed. Status ay awtomatikong na-set sa <em>Resolved</em> dahil settled ang mediation.';
-elseif ($case['mediation_outcome'] === 'Referred to Court')
-    $hint = '⚖️ All steps completed. Status ay awtomatikong na-set sa <em>Resolved</em> — Referred to Court ang kaso.';
+elseif ($case['mediation_outcome'] === 'Referred to Municipal Court')
+    $hint = '⚖️ All steps completed. Status ay awtomatikong na-set sa <em>Resolved</em> — Referred to Municipal Court ang kaso.';
 else
-    $hint = '✔ All proceeding steps completed. Piliin ang Mediation Outcome (Settled o Referred to Court) para ma-resolve ang kaso.';
+    $hint = '✔ All proceeding steps completed. Piliin ang Mediation Outcome (Settled o Referred to Municipal Court) para ma-resolve ang kaso.';
 ?>
 <!DOCTYPE html>
 <html lang="en">
@@ -378,11 +396,21 @@ else
     .case-meta-card{background:linear-gradient(135deg,var(--navy) 0%,#243447 100%);border-radius:var(--radius);padding:1.5rem;color:#fff;margin-bottom:1.5rem;}
     .case-meta-card h3{font-family:'Syne',sans-serif;font-size:1.2rem;margin-bottom:.5rem;}
     .case-meta-card .meta-grid{display:grid;grid-template-columns:1fr 1fr;gap:.4rem;font-size:.84rem;color:rgba(255,255,255,.8);}
-    .pw-reminder{background:#eff6ff;border:1px solid #bfdbfe;color:#1e40af;border-radius:9px;padding:.55rem 1rem;font-size:.82rem;margin-bottom:1rem;display:flex;align-items:center;gap:.5rem;}
-    .pw-field-row{display:flex;gap:.75rem;align-items:flex-end;background:var(--gray50);border:1.5px solid var(--gray200);border-radius:10px;padding:.75rem 1rem;margin-bottom:1.1rem;}
-    .pw-field-row label{font-size:.75rem;font-weight:700;color:var(--gray600);text-transform:uppercase;letter-spacing:.04em;display:block;margin-bottom:.3rem;}
-    .pw-field-row input{border:1.5px solid var(--gray200);border-radius:8px;padding:.5rem .8rem;font-family:inherit;font-size:.9rem;outline:none;flex:1;}
-    .pw-field-row input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.1);}
+    /* Save modal */
+    .save-modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.55);z-index:3000;display:flex;align-items:center;justify-content:center;opacity:0;pointer-events:none;transition:opacity .2s;}
+    .save-modal-overlay.open{opacity:1;pointer-events:all;}
+    .save-modal{background:#fff;border-radius:18px;padding:2rem;width:92%;max-width:420px;box-shadow:0 20px 60px rgba(0,0,0,.25);transform:translateY(24px);transition:transform .2s;text-align:center;}
+    .save-modal-overlay.open .save-modal{transform:translateY(0);}
+    .save-modal .sm-icon{width:60px;height:60px;background:linear-gradient(135deg,#1b263b,#2563eb);border-radius:50%;display:flex;align-items:center;justify-content:center;margin:0 auto .85rem;font-size:1.4rem;color:#fff;}
+    .save-modal h3{font-family:'Syne',sans-serif;font-size:1.2rem;color:var(--navy);margin-bottom:.35rem;}
+    .save-modal p{font-size:.84rem;color:var(--gray400);margin-bottom:1.25rem;line-height:1.6;}
+    .save-modal .sm-field{position:relative;margin-bottom:.9rem;text-align:left;}
+    .save-modal .sm-field i{position:absolute;left:.9rem;top:50%;transform:translateY(-50%);color:var(--gray400);}
+    .save-modal .sm-field input{width:100%;border:1.5px solid var(--gray200);border-radius:10px;padding:.65rem .9rem .65rem 2.4rem;font-family:inherit;font-size:.93rem;outline:none;transition:border-color .2s,box-shadow .2s;box-sizing:border-box;}
+    .save-modal .sm-field input:focus{border-color:var(--accent);box-shadow:0 0 0 3px rgba(37,99,235,.12);}
+    .save-modal .sm-err{background:#fef2f2;border:1px solid #fecaca;color:#991b1b;border-radius:9px;padding:.5rem .85rem;font-size:.82rem;margin-bottom:.85rem;display:none;align-items:center;gap:.5rem;}
+    .save-modal .sm-err.show{display:flex;}
+    .save-modal-btns{display:flex;gap:.65rem;justify-content:center;}
 
     .step-btn{display:inline-flex;align-items:center;gap:.45rem;border:none;border-radius:999px;padding:.52rem 1.15rem;font-family:inherit;font-size:.85rem;font-weight:700;cursor:pointer;text-decoration:none;transition:opacity .15s,transform .1s;}
     .step-btn:hover{opacity:.85;transform:scale(.98);}
@@ -392,9 +420,10 @@ else
     .step-btn .badge{font-size:.72rem;font-weight:600;background:rgba(255,255,255,.25);border-radius:999px;padding:.1rem .45rem;margin-left:.2rem;}
     .step-btn.done .badge{background:rgba(0,0,0,.08);color:#64748b;}
     .active-hint{background:#fef9c3;border:1.5px solid #fde047;border-radius:10px;padding:.6rem 1rem;font-size:.85rem;color:#713f12;display:flex;align-items:center;gap:.5rem;margin-bottom:1rem;}
+    .eb-form-card .eb-field{margin-bottom:.65rem;}
+    .eb-form-card .eb-row{margin-bottom:0;}
     .section-label{font-size:.72rem;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--gray400);margin-bottom:.65rem;display:flex;align-items:center;gap:.4rem;}
-    .form-section-title{font-size:1rem;color:var(--navy);margin-bottom:.75rem;display:flex;align-items:center;gap:.5rem;}
-    .form-divider{margin:1.25rem 0;border:none;border-top:1.5px solid var(--gray100);}
+    .form-section-title{font-size:1rem;color:var(--navy);margin-bottom:.75rem;margin-top:.75rem;display:flex;align-items:center;gap:.5rem;}
     /* Notice celebration modal */
     .notice-celebration .eb-modal{border-top:5px solid #2563eb;text-align:center;}
     .celebrate-icon{font-size:3rem;margin-bottom:.75rem;}
@@ -422,13 +451,17 @@ include '_eb_hero.php';
     <div class="eb-alert eb-alert-error"><i class="fas fa-exclamation-circle"></i> <?= htmlspecialchars($e) ?></div>
   <?php endforeach; ?>
 
+  <?php if (($case['disposition'] ?? '') !== 'Record'): ?>
   <div class="active-hint"><i class="fas fa-lightbulb"></i> <span><?= $hint ?></span></div>
+  <?php endif; ?>
 
   <div class="case-meta-card">
     <h3><?= htmlspecialchars($case['case_id']) ?></h3>
     <div class="meta-grid">
-      <div><strong>Complainant:</strong> <?= htmlspecialchars($cFull) ?></div>
+      <div><strong><?= $isRecord ? 'Resident:' : 'Complainant:' ?></strong> <?= htmlspecialchars($cFull) ?></div>
+      <?php if (!$isRecord): ?>
       <div><strong>Respondent:</strong>  <?= htmlspecialchars($rFull) ?></div>
+      <?php endif; ?>
       <div><strong>Incident Date:</strong>
         <?= (!empty($case['when_incident']) && $case['when_incident'] !== '0000-00-00')
             ? date('F d, Y', strtotime($case['when_incident'])) : '—' ?>
@@ -436,81 +469,87 @@ include '_eb_hero.php';
       <div><strong>Current Status:</strong>
         <span class="chip <?= status_chip($case['status']) ?>"><?= htmlspecialchars($case['status']) ?></span>
       </div>
+      <div><strong>Type:</strong> <?= htmlspecialchars($case['disposition'] ?? '—') ?></div>
+      <div><strong>Location / Saan:</strong> <?= htmlspecialchars($case['where_incident'] ?? '—') ?></div>
+      <div style="grid-column:1/-1;margin-top:.25rem;">
+        <strong>Description:</strong><br>
+        <span style="font-size:.83rem;opacity:.85;white-space:pre-wrap;"><?= htmlspecialchars($case['brief_case'] ?? '—') ?></span>
+      </div>
     </div>
   </div>
 
   <div class="eb-form-card">
     <h2><i class="fas fa-edit" style="color:var(--accent)"></i> Edit Record Details</h2>
 
-    <div class="pw-reminder">
-      <i class="fas fa-shield-alt"></i>
-      Password is required every time you save changes.
-    </div>
-
-    <form method="post" action="update_case.php">
+    <form method="post" action="update_case.php" id="caseForm">
       <input type="hidden" name="case_id" value="<?= htmlspecialchars($case_id) ?>">
       <input type="hidden" name="action" value="save">
+      <input type="hidden" name="gate_pw" id="hiddenGatePw">
 
-      <div class="pw-field-row">
-        <div style="flex:1;">
-          <label><?= isSecretary() ? "Chairperson's Password" : "Your Password" ?> (required to save)</label>
-          <input type="password" name="gate_pw"
-                 placeholder="<?= isSecretary() ? "Enter Chairperson's password" : 'Enter your password' ?>"
-                 autocomplete="off" required>
-        </div>
-      </div>
-
-      <?php $autoResolved = $mediationDone && ($case['mediation_outcome'] === 'Settled'); ?>
-      <div class="eb-row">
-        <div class="eb-field">
-          <label>Status</label>
-          <select name="status">
-            <option value="Pending"  <?= $case['status']==='Pending'  ? 'selected' : '' ?>>Pending</option>
-            <option value="Ongoing"  <?= $case['status']==='Ongoing'  ? 'selected' : '' ?>>Ongoing</option>
-            <option value="Resolved" <?= $case['status']==='Resolved' ? 'selected' : '' ?>>Resolved</option>
-          </select>
-        </div>
-        <div class="eb-field">
-          <label>Type</label>
-          <select name="disposition">
-            <option value="Complain" <?= $case['disposition']==='Complain' ? 'selected' : '' ?>>Complain</option>
-            <option value="Record"   <?= $case['disposition']==='Record'   ? 'selected' : '' ?>>Record</option>
+      <!-- Status section for Record type -->
+      <?php if (($case['disposition'] ?? '') === 'Record'): ?>
+      <h3 class="form-section-title"><i class="fas fa-tag" style="color:var(--accent)"></i> Status</h3>
+      <div class="eb-row" style="margin-bottom:0">
+        <div class="eb-field" style="margin-bottom:.5rem">
+          <label>Record Status</label>
+          <select name="status" id="recordStatusSelect">
+            <option value="Open"     <?= ($case['status'] ?? '') === 'Open'     ? 'selected' : '' ?>>Open</option>
+            <option value="Resolved" <?= ($case['status'] ?? '') === 'Resolved' ? 'selected' : '' ?>>Resolved</option>
+            <option value="Closed"   <?= ($case['status'] ?? '') === 'Closed'   ? 'selected' : '' ?>>Closed</option>
           </select>
         </div>
       </div>
 
-      <div class="eb-row">
-        <div class="eb-field">
-          <label>Incident Date</label>
-          <input type="date" name="when_incident" value="<?= htmlspecialchars($case['when_incident'] ?? '') ?>">
-        </div>
-        <div class="eb-field">
-          <label>Location / Saan</label>
-          <input type="text" name="where_incident" value="<?= htmlspecialchars($case['where_incident'] ?? '') ?>">
-        </div>
-      </div>
-
-      <!--Description -->
+      <h3 class="form-section-title"><i class="fas fa-clipboard-check" style="color:var(--accent)"></i> Record Outcome</h3>
       <div class="eb-field">
-        <label>Description</label>
-        <textarea name="brief_case" rows="6"><?= htmlspecialchars($case['brief_case'] ?? '') ?></textarea>
+        <label>Notes / Remarks</label>
+        <textarea name="mediation_reason" rows="4" placeholder="Enter notes or remarks..." required><?= htmlspecialchars($case['mediation_reason'] ?? '') ?></textarea>
       </div>
 
-      <!-- Hearing Schedule section -->
-      <hr class="form-divider">
+      <?php else: ?>
+      <input type="hidden" name="status" value="<?= htmlspecialchars($case['status'] ?? 'Pending') ?>">
+      <?php endif; ?>
+
+      <!-- Hearing Schedule — Complaint only -->
+      <?php if (($case['disposition'] ?? '') !== 'Record'): ?>
       <h3 class="form-section-title">
         <i class="fas fa-gavel" style="color:var(--accent)"></i> Hearing Schedule
+        <?php if (!$noticeDone): ?>
+          <span style="font-size:.72rem;color:var(--gray400);font-weight:400;margin-left:.4rem;">
+            <i class="fas fa-lock"></i> Unlocks after Notice of Hearing is exported
+          </span>
+        <?php endif; ?>
       </h3>
+
+      <?php if (!$noticeDone): ?>
+      <div class="eb-alert eb-alert-info" style="font-size:.83rem;padding:.6rem .9rem;margin-bottom:.85rem;">
+        <i class="fas fa-lock"></i>
+        <span>Nakalocked ang Hearing Schedule. Mag-export muna ng <strong>Notice of Hearing</strong> para ma-unlock ito.</span>
+      </div>
+      <fieldset disabled style="border:none;padding:0;margin:0;opacity:.45;pointer-events:none;">
+      <?php endif; ?>
+
       <div class="eb-row">
         <div class="eb-field">
-          <label>Hearing Date</label>
+          <label>Hearing Date
+            <?php if ($noticeDone): ?>
+              <span style="font-size:.75rem;color:var(--gray400);font-weight:400;">
+                (must be on or after <?= !empty($case['when_incident']) ? date('M d, Y', strtotime($case['when_incident'])) : 'incident date' ?>)
+              </span>
+            <?php endif; ?>
+          </label>
           <input type="date" name="hearing_date"
-                 value="<?= htmlspecialchars($case['hearing_date'] ?? '') ?>">
+                 id="hearingDateInput"
+                 value="<?= htmlspecialchars($case['hearing_date'] ?? '') ?>"
+                 <?= !empty($case['when_incident']) ? 'min="'.htmlspecialchars($case['when_incident']).'"' : '' ?>>
         </div>
       </div>
 
+      <?php if (!$noticeDone): ?>
+      </fieldset>
+      <?php endif; ?>
+
       <!-- Mediation Outcome section -->
-      <hr class="form-divider">
       <h3 class="form-section-title">
         <i class="fas fa-handshake" style="color:var(--accent)"></i> Mediation Outcome
         <?php if ($mediationDone): ?>
@@ -534,7 +573,7 @@ include '_eb_hero.php';
           <select name="mediation_outcome" id="mediationOutcomeSelect" onchange="toggleMediationReason(this.value)">
             <option value="">— Select outcome —</option>
             <option value="Settled"           <?= ($case['mediation_outcome']??'')==='Settled'           ? 'selected':'' ?>>✅ Settled — Nagkasundo</option>
-            <option value="Referred to Court" <?= ($case['mediation_outcome']??'')==='Referred to Court' ? 'selected':'' ?>>⚖️ Referred to Court</option>
+            <option value="Referred to Municipal Court" <?= ($case['mediation_outcome']??'')==='Referred to Municipal Court' ? 'selected':'' ?>>⚖️ Referred to Municipal Court</option>
           </select>
         </div>
       </div>
@@ -548,17 +587,17 @@ include '_eb_hero.php';
       </fieldset>
       <?php endif; ?>
 
+      <?php endif; // end complaint-only sections ?>
+
       <!-- Save/Back buttons -->
       <div style="display:flex;gap:.75rem;flex-wrap:wrap;margin-top:.5rem;">
-        <button type="submit" class="btn btn-accent"><i class="fas fa-save"></i> Save Changes</button>
-        <?php if (!isKagawad()): ?>
-        <a href="signer_settings.php" class="btn btn-ghost" style="background:rgba(59,130,246,.15);border:1px solid rgba(59,130,246,.3);color:#2563eb;"><i class="fas fa-gear"></i> Signer Settings</a>
-        <?php endif; ?>
-        <a href="update_case.php" class="btn btn-ghost"><i class="fas fa-arrow-left"></i> Back to List</a>
+        <button type="button" class="btn btn-accent" onclick="openSaveModal()"><i class="fas fa-save"></i> Save Changes</button>
+        <a href="view_cases.php" class="btn btn-ghost"><i class="fas fa-arrow-left"></i> Back to List</a>
       </div>
     </form>
 
-    <!-- workflow step buttons-->
+    <!-- workflow step buttons — Complaint only -->
+    <?php if (($case['disposition'] ?? '') !== 'Record'): ?>
     <div style="margin-top:1.5rem;padding-top:1.25rem;border-top:1.5px solid var(--gray100);">
       <div class="section-label"><i class="fas fa-sitemap"></i> Case Workflow Steps</div>
       <div style="display:flex;gap:.65rem;flex-wrap:wrap;align-items:center;">
@@ -624,6 +663,7 @@ include '_eb_hero.php';
       </p>
       <?php endif; ?>
     </div>
+    <?php endif; // end complaint-only workflow ?>
 
   </div>
 </main>
@@ -743,6 +783,84 @@ function toggleMediationReason(val) {
   document.getElementById('mediationReasonWrap').style.display = val ? '' : 'none';
 }
 </script>
+
+<!-- ── Save Changes Modal ── -->
+<div class="save-modal-overlay" id="saveModal">
+  <div class="save-modal">
+    <div class="sm-icon"><i class="fas fa-save"></i></div>
+    <h3>Confirm Save Changes</h3>
+    <p id="saveModalDesc">Enter your password to save the changes to this record.</p>
+    <div class="sm-err" id="saveModalErr"><i class="fas fa-exclamation-circle"></i> <span id="saveModalErrTxt"></span></div>
+    <div class="sm-field">
+      <i class="fas fa-key"></i>
+      <input type="password" id="saveModalPw"
+             placeholder="Enter your password"
+             autocomplete="off"
+             onkeydown="if(event.key==='Enter'){doSave();}">
+    </div>
+    <div class="save-modal-btns">
+      <button type="button" class="btn btn-accent" onclick="doSave()">
+        <i class="fas fa-save"></i> Save Changes
+      </button>
+      <button type="button" class="btn btn-ghost" onclick="closeSaveModal()">
+        <i class="fas fa-times"></i> Cancel
+      </button>
+    </div>
+  </div>
+</div>
+
+<script>
+// Inject into existing script block or add new one
+function openSaveModal() {
+  // Validate hearing date if notice is done
+  <?php if ($noticeDone && !empty($case['when_incident'])): ?>
+  const hearingDate = document.getElementById('hearingDateInput').value;
+  const incidentDate = '<?= $case['when_incident'] ?>';
+  if (hearingDate && hearingDate < incidentDate) {
+    alert('Hearing date cannot be earlier than the incident date (<?= date('M d, Y', strtotime($case['when_incident'])) ?>).');
+    document.getElementById('hearingDateInput').focus();
+    return;
+  }
+  <?php endif; ?>
+  const desc = document.getElementById('saveModalDesc');
+  const placeholder = document.getElementById('saveModalPw');
+  <?php if(isSecretary()): ?>
+  desc.textContent = "Secretary must enter the Chairperson's password to save changes.";
+  placeholder.placeholder = "Enter Chairperson's password";
+  <?php else: ?>
+  desc.textContent = "Enter your password to save the changes to this record.";
+  placeholder.placeholder = "Enter your password";
+  <?php endif; ?>
+  document.getElementById('saveModalErr').classList.remove('show');
+  document.getElementById('saveModalPw').value = '';
+  document.getElementById('saveModal').classList.add('open');
+  setTimeout(()=>document.getElementById('saveModalPw').focus(), 120);
+}
+
+function closeSaveModal() {
+  document.getElementById('saveModal').classList.remove('open');
+  document.getElementById('saveModalPw').value = '';
+}
+
+function doSave() {
+  const pw = document.getElementById('saveModalPw').value.trim();
+  if (!pw) {
+    const err = document.getElementById('saveModalErr');
+    document.getElementById('saveModalErrTxt').textContent = 'Password is required.';
+    err.classList.add('show');
+    document.getElementById('saveModalPw').focus();
+    return;
+  }
+  document.getElementById('hiddenGatePw').value = pw;
+  document.getElementById('caseForm').submit();
+}
+
+// Close on overlay click
+document.getElementById('saveModal').addEventListener('click', function(e) {
+  if (e.target === this) closeSaveModal();
+});
+</script>
+
 <?php include '_eb_footer.php'; ?>
 </body>
 </html>

@@ -379,6 +379,7 @@ $_dt_dist = defined('BRGY_DISTRICT') ? htmlspecialchars(BRGY_DISTRICT) : 'IV';
       .print-digital-watermark span { writing-mode:vertical-rl;transform:rotate(180deg);font-size:8mm;font-weight:bold;color:rgba(72,72,72,.12);font-family:'Times New Roman',serif;letter-spacing:.05em;white-space:nowrap; }
     }
     .topbar { position:sticky;top:0;z-index:200; }
+    .topbar-clock{font-size:12px;color:rgba(255,255,255,.5);background:rgba(255,255,255,.06);padding:4px 12px;border-radius:20px;border:1px solid rgba(255,255,255,.08)}
   </style>
 </head>
 <body>
@@ -391,16 +392,15 @@ $_dt_dist = defined('BRGY_DISTRICT') ? htmlspecialchars(BRGY_DISTRICT) : 'IV';
     <div><div class="topbar-name">Barangay 409</div><div class="topbar-sub">Document Tracking</div></div>
   </a>
   <div class="topbar-right" style="margin-left:auto">
-    <div title="<?= $rbadge['label'] ?>" style="width:30px;height:30px;border-radius:50%;display:flex;align-items:center;justify-content:center;flex-shrink:0;
-      <?php if($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border:1px solid rgba(245,158,11,.3);
-      <?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border:1px solid rgba(59,130,246,.3);
-      <?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border:1px solid rgba(148,163,184,.3);<?php endif; ?>">
-      <i class="fas <?= $rbadge['icon'] ?>" style="font-size:12px"></i></div>
-    <?php if ($is_chairperson): ?>
-    <button onclick="openSettings()" title="Settings" style="width:30px;height:30px;border-radius:8px;background:rgba(255,255,255,.08);border:1px solid rgba(255,255,255,.12);color:rgba(255,255,255,.6);cursor:pointer;display:flex;align-items:center;justify-content:center;flex-shrink:0">
-      <i class="fas fa-gear" style="font-size:12px"></i>
-    </button>
-    <?php endif; ?>
+    <div style="display:flex;align-items:center;gap:6px;font-size:11px;font-weight:600;padding:4px 12px;border-radius:20px;border:1px solid;
+      <?php if($is_superadmin): ?>background:rgba(244,114,182,.15);color:#f472b6;border-color:rgba(244,114,182,.3);
+      <?php elseif($is_chairperson): ?>background:rgba(245,158,11,.15);color:#fbbf24;border-color:rgba(245,158,11,.3);
+      <?php elseif($is_secretary): ?>background:rgba(59,130,246,.15);color:#93c5fd;border-color:rgba(59,130,246,.3);
+      <?php elseif($is_kagawad): ?>background:rgba(16,185,129,.15);color:#6ee7b7;border-color:rgba(16,185,129,.3);
+      <?php else: ?>background:rgba(148,163,184,.15);color:#94a3b8;border-color:rgba(148,163,184,.3);<?php endif; ?>">
+      <i class="fas <?= $rbadge['icon'] ?>"></i> <?= $rbadge['label'] ?>
+    </div>
+    <div class="topbar-clock" id="clock"></div>
     <button class="menu-toggle" id="menuToggle"><span></span><span></span><span></span></button>
   </div>
 </header>
@@ -412,7 +412,7 @@ $_dt_dist = defined('BRGY_DISTRICT') ? htmlspecialchars(BRGY_DISTRICT) : 'IV';
       <div style="width:32px;height:32px;border-radius:50%;overflow:hidden;flex-shrink:0">
         <img src="eBlotter/images/Barangay_logo_409.png" style="width:100%;height:100%;object-fit:cover" alt="">
       </div>
-      <div><div class="sidebar-head-title">ProjectRBI</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
+      <div><div class="sidebar-head-title">iBarangay</div><div class="sidebar-head-sub">Barangay 409 · Manila</div></div>
     </div>
     <button class="sidebar-close-btn" onclick="closeSidebar()"><i class="fas fa-times"></i></button>
   </div>
@@ -1007,6 +1007,7 @@ function toggleOther(sel) { document.getElementById('otherDocGroup').style.displ
 function openSidebar()  { document.getElementById('sidebar').classList.add('open');    document.getElementById('sidebarOverlay').classList.add('open');    document.body.style.overflow='hidden'; }
 function closeSidebar() { document.getElementById('sidebar').classList.remove('open'); document.getElementById('sidebarOverlay').classList.remove('open'); document.body.style.overflow=''; }
 function openSettings() { document.getElementById('settingsOverlay').style.display='block'; document.getElementById('settingsDrawer').style.right='0'; document.body.style.overflow='hidden'; closeSidebar(); }
+function tc(){const n=new Date();document.getElementById('clock').textContent=n.toLocaleDateString('en-PH',{month:'short',day:'numeric',year:'numeric'})+' '+n.toLocaleTimeString('en-PH',{hour:'2-digit',minute:'2-digit'});}tc();setInterval(tc,1000);
 function closeSettings(){ document.getElementById('settingsOverlay').style.display='none';  document.getElementById('settingsDrawer').style.right='-360px'; document.body.style.overflow=''; }
 document.getElementById('menuToggle').addEventListener('click', openSidebar);
 document.addEventListener('keydown', e => { if(e.key==='Escape') closeSettings(); });

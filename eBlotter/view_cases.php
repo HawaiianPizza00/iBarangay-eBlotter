@@ -5,9 +5,24 @@ requireRole();
 $search        = trim($_GET['q'] ?? '');
 $status_filter  = trim($_GET['status'] ?? '');
 $outcome_filter = trim($_GET['outcome'] ?? '');
+$tab           = in_array($_GET['tab'] ?? '', ['complaints','records']) ? $_GET['tab'] : 'complaints';
+
+// Get counts for tab badges
+$cntStmt = $conn->query("SELECT disposition, COUNT(*) as cnt FROM blotter_cases GROUP BY disposition");
+$tabCounts = ['Complaint' => 0, 'Record' => 0];
+while ($cntRow = $cntStmt->fetch_assoc()) {
+    $tabCounts[$cntRow['disposition']] = (int)$cntRow['cnt'];
+}
 
 $sql    = "SELECT * FROM blotter_cases WHERE 1=1";
 $params = []; $types = '';
+
+// Filter by tab
+if ($tab === 'complaints') {
+    $sql .= " AND disposition = 'Complaint'";
+} else {
+    $sql .= " AND disposition = 'Record'";
+}
 
 if ($search !== '') {
     $sql .= " AND CONCAT(complainant_last,' ',complainant_first,' ',respondent_last,' ',respondent_first,' ',case_id) LIKE ?";
@@ -123,6 +138,31 @@ $active_page = 'view';
       background: #fef3c7; border: 1px solid #fde68a;
       border-radius: 6px; padding: .25rem .65rem; margin-bottom: .75rem;
     }
+
+    /* ── Disposition Tabs ── */
+    .disp-tabs {
+      display: flex; gap: 0; margin-bottom: 1.25rem;
+      border-radius: var(--radius); overflow: hidden;
+      border: 1.5px solid var(--gray200);
+      width: fit-content;
+    }
+    .disp-tab {
+      display: inline-flex; align-items: center; gap: .45rem;
+      padding: .55rem 1.3rem; font-size: .85rem; font-weight: 600;
+      color: var(--gray600); background: var(--white);
+      text-decoration: none; border-right: 1.5px solid var(--gray200);
+      transition: background .15s, color .15s;
+    }
+    .disp-tab:last-child { border-right: none; }
+    .disp-tab:hover { background: var(--gray50); color: var(--navy); }
+    .disp-tab.active { background: var(--navy); color: #fff; }
+    .disp-tab .tab-count {
+      font-size: .7rem; font-weight: 700; padding: 1px 6px;
+      border-radius: 999px; background: rgba(255,255,255,.2);
+    }
+    .disp-tab:not(.active) .tab-count {
+      background: var(--gray100); color: var(--gray600);
+    }
   </style>
 </head>
 <body>
@@ -137,7 +177,24 @@ include '_eb_hero.php';
 ?>
 <main style="padding:1.5rem;max-width:1200px;margin:0 auto">
 
+  <!-- Disposition Tabs -->
+  <div class="disp-tabs">
+    <a href="?tab=complaints&q=<?= urlencode($search) ?>&status=<?= urlencode($status_filter) ?>"
+       class="disp-tab <?= $tab === 'complaints' ? 'active' : '' ?>">
+      <i class="fas fa-exclamation-circle"></i>
+      Complaints
+      <span class="tab-count"><?= $tabCounts['Complaint'] ?></span>
+    </a>
+    <a href="?tab=records&q=<?= urlencode($search) ?>&status=<?= urlencode($status_filter) ?>"
+       class="disp-tab <?= $tab === 'records' ? 'active' : '' ?>">
+      <i class="fas fa-book-open"></i>
+      Records
+      <span class="tab-count"><?= $tabCounts['Record'] ?></span>
+    </a>
+  </div>
+
   <form method="get" id="filterForm">
+    <input type="hidden" name="tab" value="<?= htmlspecialchars($tab) ?>">
     <div class="toolbar">
       <div class="search-wrap">
         <i class="fas fa-search" style="color:var(--gray400)"></i>
@@ -145,12 +202,18 @@ include '_eb_hero.php';
         <input type="hidden" name="status" id="statusInput" value="<?= htmlspecialchars($status_filter) ?>">
       </div>
       <div class="status-filters">
-        <a href="?q=<?= urlencode($search) ?>"                          class="sf-btn <?= $status_filter==='' ? 'active' : '' ?>">All</a>
-        <a href="?q=<?= urlencode($search) ?>&status=Pending"  class="sf-btn <?= $status_filter==='Pending'  ? 'active' : '' ?>">Pending</a>
-        <a href="?q=<?= urlencode($search) ?>&status=Ongoing"  class="sf-btn <?= $status_filter==='Ongoing'  ? 'active' : '' ?>">Ongoing</a>
-        <a href="?q=<?= urlencode($search) ?>&status=Resolved" class="sf-btn <?= $status_filter==='Resolved' ? 'active' : '' ?>">Resolved</a>
-        <a href="?q=<?= urlencode($search) ?>&outcome=Settled" class="sf-btn <?= ($_GET['outcome'] ?? '')==='Settled' ? 'active' : '' ?>"><i class="fas fa-check-circle" style="margin-right:3px;font-size:.7rem;"></i>Settled</a>
-        <a href="?q=<?= urlencode($search) ?>&outcome=Referred+to+Court" class="sf-btn <?= ($_GET['outcome'] ?? '')==='Referred to Court' ? 'active' : '' ?>"><i class="fas fa-balance-scale" style="margin-right:3px;font-size:.7rem;"></i>Referred to Court</a>
+        <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>" class="sf-btn <?= $status_filter==='' && $outcome_filter==='' ? 'active' : '' ?>">All</a>
+        <?php if ($tab === 'records'): ?>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Open"     class="sf-btn <?= $status_filter==='Open'     ? 'active' : '' ?>">Open</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Resolved" class="sf-btn <?= $status_filter==='Resolved' ? 'active' : '' ?>">Resolved</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Closed"   class="sf-btn <?= $status_filter==='Closed'   ? 'active' : '' ?>">Closed</a>
+        <?php else: ?>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Pending"  class="sf-btn <?= $status_filter==='Pending'  ? 'active' : '' ?>">Pending</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Ongoing"  class="sf-btn <?= $status_filter==='Ongoing'  ? 'active' : '' ?>">Ongoing</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&status=Resolved" class="sf-btn <?= $status_filter==='Resolved' ? 'active' : '' ?>">Resolved</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&outcome=Settled" class="sf-btn <?= ($outcome_filter)==='Settled' ? 'active' : '' ?>"><i class="fas fa-check-circle" style="margin-right:3px;font-size:.7rem;"></i>Settled</a>
+          <a href="?tab=<?= $tab ?>&q=<?= urlencode($search) ?>&outcome=Referred+to+Court" class="sf-btn <?= ($outcome_filter)==='Referred to Court' ? 'active' : '' ?>"><i class="fas fa-balance-scale" style="margin-right:3px;font-size:.7rem;"></i>Referred to Court</a>
+        <?php endif; ?>
       </div>
       <button type="submit" class="btn btn-primary btn-sm"><i class="fas fa-search"></i> Search</button>
     </div>
@@ -171,27 +234,44 @@ include '_eb_hero.php';
         <tr>
           <th style="width:30px;"></th>
           <th>ID</th>
-          <th>Complainant</th>
+          <th><?= $tab === 'complaints' ? 'Complainant' : 'Resident' ?></th>
+          <?php if ($tab === 'complaints'): ?>
           <th>Respondent</th>
+          <?php endif; ?>
           <th>Status</th>
-          <th>Incident Date</th>
-          <th>Hearing Date</th>
+          <th style="white-space:nowrap">Incident Date</th>
+          <?php if ($tab === 'complaints'): ?>
+          <th style="white-space:nowrap">Hearing Date</th>
+          <?php endif; ?>
           <th></th>
         </tr>
       </thead>
       <tbody>
         <?php if (empty($rows)): ?>
-          <tr><td colspan="8" style="text-align:center;padding:2.5rem;color:var(--gray400);">
+          <tr><td colspan="<?= $tab === 'complaints' ? 7 : 6 ?>" style="text-align:center;padding:2.5rem;color:var(--gray400);">
             <i class="fas fa-inbox" style="font-size:2rem;display:block;margin-bottom:.5rem;"></i>
             No records found.
           </td></tr>
         <?php else: ?>
           <?php foreach ($rows as $row):
-            $cls   = match($row['status']) { 'Ongoing'=>'chip-ongoing','Resolved'=>'chip-resolved',default=>'chip-pending' };
-            $cFull = htmlspecialchars(trim($row['complainant_last'].', '.$row['complainant_first'].' '.$row['complainant_middle']));
-            $rFull = htmlspecialchars(trim($row['respondent_last'].', '.$row['respondent_first'].' '.$row['respondent_middle']));
+            $cls   = match($row['status']) {
+                'Ongoing'  => 'chip-ongoing',
+                'Resolved' => 'chip-resolved',
+                'Closed'   => 'chip-resolved',
+                'Open'     => 'chip-pending',
+                default    => 'chip-pending'
+            };
+            $_p = getCaseParties($conn, $row['case_id']);
+            $cFull = !empty($_p['complainant'])
+                ? htmlspecialchars(implode(', ', array_map(fn($p)=>trim($p['last_name'].', '.$p['first_name'].' '.$p['middle_name']), $_p['complainant'])))
+                : htmlspecialchars(trim($row['complainant_last'].', '.$row['complainant_first'].' '.$row['complainant_middle']));
+            $rFull = !empty($_p['respondent'])
+                ? htmlspecialchars(implode(' | ', array_map(fn($p)=>trim($p['last_name'].', '.$p['first_name'].' '.$p['middle_name']), $_p['respondent'])))
+                : htmlspecialchars(trim($row['respondent_last'].', '.$row['respondent_first'].' '.$row['respondent_middle']));
+            if (!$rFull || trim(str_replace([',','|',' '],'',$rFull))==='') $rFull = '—';
             $rid   = 'dr_'.md5($row['case_id']);
             $st    = $row['status'];
+            $isRecord = ($row['disposition'] ?? '') === 'Record';
           ?>
           <tr class="summary-row" data-rid="<?= $rid ?>">
             <td>
@@ -201,19 +281,23 @@ include '_eb_hero.php';
             </td>
             <td style="font-weight:600;font-size:.82rem;"><?= htmlspecialchars($row['case_id']) ?></td>
             <td><?= $cFull ?></td>
+            <?php if ($tab === 'complaints'): ?>
             <td><?= $rFull ?></td>
+            <?php endif; ?>
             <td><span class="chip <?= $cls ?>"><?= htmlspecialchars($row['status']) ?></span></td>
             <td><?= !empty($row['when_incident']) ? htmlspecialchars(date('M d, Y', strtotime($row['when_incident']))) : '—' ?></td>
+            <?php if ($tab === 'complaints'): ?>
             <td><?= !empty($row['hearing_date']) ? htmlspecialchars(date('M d, Y', strtotime($row['hearing_date']))) : '—' ?></td>
+            <?php endif; ?>
           </tr>
           <tr class="eb-detail-row" id="<?= $rid ?>">
-            <td colspan="8">
+            <td colspan="<?= $tab === 'complaints' ? 7 : 6 ?>">
               <div class="detail-box">
 
-                <!-- 1: Complainant, When/Kailan, Type -->
+                <!-- 1: Complainant/Resident, When/Kailan, Type -->
                 <div class="detail-col">
                   <div>
-                    <span class="label">Complainant</span>
+                    <span class="label"><?= $isRecord ? 'Resident' : 'Complainant' ?></span>
                     <?= $cFull ?><br>
                     <small style="color:var(--gray400)"><?= htmlspecialchars($row['complainant_address']) ?></small>
                   </div>
@@ -229,11 +313,13 @@ include '_eb_hero.php';
 
                 <!-- 2: Respondent, Where/Saan, Description -->
                 <div class="detail-col">
+                  <?php if ($tab === 'complaints'): ?>
                   <div>
                     <span class="label">Respondent</span>
                     <?= $rFull ?><br>
                     <small style="color:var(--gray400)"><?= htmlspecialchars($row['respondent_address']) ?></small>
                   </div>
+                  <?php endif; ?>
                   <div>
                     <span class="label">Where / Saan</span>
                     <?= htmlspecialchars($row['where_incident'] ?? '—') ?>
@@ -247,8 +333,9 @@ include '_eb_hero.php';
                 <!-- 3: Status, Mediation Outcome, Mediation Details -->
                 <?php
                   $outcomeColors = [
-                    'Settled'           => ['bg'=>'#dcfce7','color'=>'#15803d','icon'=>'fa-check-circle'],
-                    'Referred to Court' => ['bg'=>'#fef3c7','color'=>'#92400e','icon'=>'fa-balance-scale'],
+                    'Settled'                    => ['bg'=>'#dcfce7','color'=>'#15803d','icon'=>'fa-check-circle'],
+                    'Referred to Court'          => ['bg'=>'#fef3c7','color'=>'#92400e','icon'=>'fa-balance-scale'],
+                    'Referred to Municipal Court'=> ['bg'=>'#fef3c7','color'=>'#92400e','icon'=>'fa-balance-scale'],
                   ];
                   $oc = $outcomeColors[$row['mediation_outcome'] ?? ''] ?? ['bg'=>'#f1f5f9','color'=>'#475569','icon'=>'fa-circle'];
                 ?>
@@ -268,7 +355,7 @@ include '_eb_hero.php';
                   <?php endif; ?>
                   <?php if (!empty($row['mediation_reason'])): ?>
                   <div>
-                    <span class="label">Mediation Details</span>
+                    <span class="label"><?= $isRecord ? 'Notes / Remarks' : 'Mediation Details' ?></span>
                     <?= nl2br(htmlspecialchars($row['mediation_reason'])) ?>
                   </div>
                   <?php endif; ?>
@@ -291,7 +378,7 @@ include '_eb_hero.php';
                 </div>
 
                 <!-- WORKFLOW ACTIONS -->
-                <?php if(canEdit()): ?>
+                <?php if(canEdit() && $tab === 'complaints'): ?>
                 <div class="dl" style="margin-top:.25rem;">
 
                   <?php
@@ -394,6 +481,14 @@ include '_eb_hero.php';
                     <?php endif; ?>
 
                   </div>
+                </div>
+                <?php endif; ?>
+
+                <?php if(canEdit() && $tab === 'records'): ?>
+                <div class="dl" style="margin-top:.25rem;">
+                  <a href="update_case.php?case_id=<?= urlencode($row['case_id']) ?>" class="btn btn-accent btn-sm">
+                    <i class="fas fa-edit"></i> Update Status
+                  </a>
                 </div>
                 <?php endif; ?>
 

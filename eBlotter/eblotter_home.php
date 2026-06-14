@@ -14,6 +14,8 @@ $ongoingCases  = $statusCounts['Ongoing'];
 $resolvedCases = $statusCounts['Resolved'];
 
 $recent = $conn->query("SELECT case_id, complainant_first, complainant_last, respondent_first, respondent_last, status, when_incident FROM blotter_cases ORDER BY created_at DESC LIMIT 6");
+$recentComplaints = $conn->query("SELECT case_id, complainant_first, complainant_last, respondent_first, respondent_last, status, when_incident FROM blotter_cases WHERE (disposition IS NULL OR disposition != 'Record') ORDER BY created_at DESC LIMIT 10");
+$recentRecords    = $conn->query("SELECT case_id, complainant_first, complainant_last, respondent_first, respondent_last, status, when_incident FROM blotter_cases WHERE disposition='Record' ORDER BY created_at DESC LIMIT 10");
 
 $u    = currentUser();
 $role = $u['role'] ?? 'kagawad';
@@ -62,7 +64,7 @@ $rbadge = match($role) {
     .kp-step h5{font-size:.78rem;font-weight:700;color:#0f172a;margin-bottom:.2rem;line-height:1.3}
     .kp-step p{font-size:.68rem;color:#64748b;line-height:1.4;margin:0}
     .kp-tag{display:inline-block;margin-top:.45rem;padding:.15rem .55rem;border-radius:999px;font-size:.62rem;font-weight:700}
-    .kp-arrow{display:flex;align-items:center;justify-content:center;padding:0 .4rem;margin-top:3.5rem;color:#94a3b8;font-size:1.1rem;flex-shrink:0}
+    .kp-arrow{display:flex;align-items:center;justify-content:center;padding:0 .4rem;margin-top:.6rem;color:#94a3b8;font-size:1.1rem;flex-shrink:0}
     .kp-steps-col{display:flex;flex-direction:column;align-items:center;gap:.5rem}
     .kp-down-arrow{color:#94a3b8;font-size:.8rem;text-align:center}
     .kp-legend{display:flex;gap:1.25rem;flex-wrap:wrap;margin-top:1.25rem;padding-top:1rem;border-top:1px solid #f1f5f9}
@@ -260,47 +262,70 @@ include '_eb_hero.php';
     </div>
   </div><!-- /kp-card -->
 
-  <!-- Recent Records -->
+  <!-- Recent Records: Two Columns -->
   <h2 class="section-title"><i class="fas fa-history" style="color:#3b82f6"></i> Recent Records</h2>
-  <div class="eb-table-wrap">
-    <table>
-      <thead>
-        <tr>
-          <th>ID</th>
-          <th>Complainant</th>
-          <th>Respondent</th>
-          <th>Status</th>
-          <th>Date</th>
-        </tr>
-      </thead>
-      <tbody>
-        <?php if ($recent->num_rows === 0): ?>
-          <tr><td colspan="5" style="text-align:center;padding:2rem;color:#94a3b8;">No records yet.</td></tr>
-        <?php else: ?>
-          <?php while ($r = $recent->fetch_assoc()):
-            $cls = match($r['status']) {
-              'Ongoing'  => 'chip-ongoing',
-              'Resolved' => 'chip-resolved',
-              default    => 'chip-pending',
-            };
-          ?>
-          <tr>
-            <td style="font-weight:600;font-size:.82rem;"><?= htmlspecialchars($r['case_id']) ?></td>
-            <td><?= htmlspecialchars($r['complainant_last'].', '.$r['complainant_first']) ?></td>
-            <td><?= htmlspecialchars($r['respondent_last'].', '.$r['respondent_first']) ?></td>
-            <td><span class="chip <?= $cls ?>"><?= htmlspecialchars($r['status']) ?></span></td>
-            <td><?= $r['when_incident'] ? htmlspecialchars(date('M d, Y', strtotime($r['when_incident']))) : '—' ?></td>
-          </tr>
-          <?php endwhile; ?>
-        <?php endif; ?>
-      </tbody>
-    </table>
+  <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px;align-items:start">
+
+    <!-- COMPLAINTS BLOTTER (Pending/Open) -->
+    <div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <i style = "color:#f59e0b;font-size:13px"></i>
+        <span style="font-size:13px;font-weight:700;color:#0f172a">Complaints Blotter</span>
+        <span style="background:#fef3c7;color:#92400e;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px"><?= $recentComplaints->num_rows ?></span>
+      </div>
+      <div class="eb-table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Complainant</th><th>Date</th></tr></thead>
+          <tbody>
+            <?php if ($recentComplaints->num_rows === 0): ?>
+              <tr><td colspan="3" style="text-align:center;padding:2rem;color:#94a3b8;">No complaints yet.</td></tr>
+            <?php else: ?>
+              <?php while ($r = $recentComplaints->fetch_assoc()): ?>
+              <tr>
+                <td style="font-weight:600;font-size:.78rem"><?= htmlspecialchars($r['case_id']) ?></td>
+                <td><?= htmlspecialchars($r['complainant_last'].', '.$r['complainant_first']) ?></td>
+                <td style="color:#64748b;font-size:.78rem"><?= $r['when_incident'] ? date('M d, Y', strtotime($r['when_incident'])) : '—' ?></td>
+              </tr>
+              <?php endwhile; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <!-- RECORD BLOTTER (Ongoing/Resolved) -->
+    <div>
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <i style="color:#3b82f6;font-size:13px"></i>
+        <span style="font-size:13px;font-weight:700;color:#0f172a">Record Blotter</span>
+        <span style="background:#dbeafe;color:#1d4ed8;font-size:10px;font-weight:700;padding:2px 8px;border-radius:20px"><?= $recentRecords->num_rows ?></span>
+      </div>
+      <div class="eb-table-wrap">
+        <table>
+          <thead><tr><th>ID</th><th>Resident</th><th>Date</th></tr></thead>
+          <tbody>
+            <?php if ($recentRecords->num_rows === 0): ?>
+              <tr><td colspan="3" style="text-align:center;padding:2rem;color:#94a3b8;">No records yet.</td></tr>
+            <?php else: ?>
+              <?php while ($r = $recentRecords->fetch_assoc()): ?>
+              <tr>
+                <td style="font-weight:600;font-size:.78rem"><?= htmlspecialchars($r['case_id']) ?></td>
+                <td><?= htmlspecialchars($r['complainant_last'].', '.$r['complainant_first']) ?></td>
+                <td style="color:#64748b;font-size:.78rem"><?= $r['when_incident'] ? date('M d, Y', strtotime($r['when_incident'])) : '—' ?></td>
+              </tr>
+              <?php endwhile; ?>
+            <?php endif; ?>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
   </div>
 
 </main>
 
 <footer>
-  &copy; <?= date('Y') ?> <?= defined('BRGY_NAME') ? htmlspecialchars(BRGY_NAME) : 'Barangay' ?>, <?= defined('BRGY_CITY') ? htmlspecialchars(BRGY_CITY) : 'Manila' ?> &mdash; ProjectRBI &amp; eBlotter System
+  &copy; <?= date('Y') ?> iBarangay – Barangay 409 Management System · Manila City
 </footer>
 
 </body>
